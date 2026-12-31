@@ -32,6 +32,8 @@ Four kinds of caller use it, and each one is a caller with a grant:
 9. It reads from Solid pods, wherever they are hosted. It does not host one.
 10. Its front is ikigai-ui's RDF views: what a person sees is a query over what this host knows and
     serves, drawn by a shared renderer.
+11. A `hearth://` address opens or reads something at the reader's own host, or at another one they
+    enrolled. It never connects to a host that was only found.
 
 ## What this repository owns
 
@@ -154,6 +156,39 @@ refused at once and names the hosts it passed. The two mounts themselves stay va
 
 **Which host answers first.** A host that uses this router answers its own names itself and asks
 the router for the rest.
+
+## Addresses
+
+`hearth://` is an address format, not a protocol: the request still goes over the socket, QUIC or
+REST.
+
+| Address | Meaning |
+|---|---|
+| `hearth:///personal/calendar` | `urn:personal:calendar` at the reader's own host |
+| `hearth://office-mac/personal/calendar` | the same name at the enrolled host called `office-mac` |
+
+The path is the REST path, so there is one mapping between names and paths.
+
+With no host in the address, the reader's machine looks in this order:
+
+1. the host running on this machine;
+2. the home host its configuration names;
+3. a host a finder reports, only when its certificate is one the owner enrolled.
+
+If none answers, the refusal says what was tried. A host that was found and is not enrolled is
+named in that refusal, and nothing is sent to it. On a shared network anyone can announce a host,
+and connecting to it would show it what was asked for and let it answer falsely.
+
+- **An address is not a name.** The `urn:` stays the name of a thing, because `hearth:///` leads
+  somewhere different for each reader. Copies, citations and stored data hold the `urn:`.
+- **Following one only opens or reads.** Any web page or document can hold such a link, so it never
+  writes, approves or grants. It is read under the grant of whoever follows it.
+- **A browser hands it over.** It cannot load the address itself, so a small handler on the machine
+  opens the matching local page.
+- **Another ikigai host may mount one**, so its configuration need not say where the router is.
+
+The scheme name was not in IANA's registry on 2026-12-31. It can be registered as provisional once
+this works.
 
 ## Local copies
 
