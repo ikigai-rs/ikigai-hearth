@@ -4,8 +4,8 @@ A personal host for your agents, your tools and your other machines, built on
 [ikigai](https://github.com/ikigai-rs).
 
 You tell it what you have: folders, repositories, a calendar on another machine, a project's
-database, a web API. It gives each of those a name, finds the machine that serves it, keeps a
-local copy when that is safe, and answers whoever you allowed to ask.
+database, a web API, a Solid pod. It gives each of those a name, finds the machine that serves it,
+keeps a local copy when that is safe, and answers whoever you allowed to ask.
 
 Four ideas carry the design:
 
@@ -22,8 +22,8 @@ Four ideas carry the design:
   never.
 
 Agents connect over MCP, other ikigai hosts over a local socket or QUIC, and any program over
-REST. People use a control panel in the browser. Every door serves the same names under the same
-grants.
+REST. People use the browser, where RDF views draw what the host knows and serves, beside a
+control panel. Every door serves the same names under the same grants.
 
 It is a thin binary over ikigai's modules. Files, repositories, personal data, databases and
 transports each stay in their own module.
