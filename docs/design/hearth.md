@@ -1,0 +1,235 @@
+# ikigai-hearth: design
+
+**Status:** agreed in outline on 2026-12-31. Nothing is built. The code is the spec where the two
+differ, once it exists.
+
+## What it is for
+
+A person's useful information is spread over folders, repositories, several machines, a
+project's database and web services. Every agent, tool and host that wants some of it needs its
+own configuration, credentials and copy. This host is one place to say what there is and who may
+ask for it. Everything else asks here.
+
+Four kinds of caller use it, and each one is a caller with a grant:
+
+- an **agent**, over MCP;
+- another **ikigai host**, with an ordinary mount over a local socket or QUIC;
+- a **program** in any language, over REST;
+- a **person**, in a browser.
+
+## Decided
+
+1. It is its own program in its own repository: a configured ikigai host with a little special
+   handling.
+2. Any ikigai host may use it as its router.
+3. An agent's tools are the ones configured for it, under a narrowed grant.
+4. A local copy is kept whenever a rule says that is safe.
+5. Machines are found by configuration file, by mDNS or through a rendezvous point. Content
+   named by its hash may also come from IPFS.
+6. A project may declare its own resources, from a database or an API for example.
+7. It has a control panel.
+8. Callers reach it over a local socket, QUIC, REST or MCP.
+
+## What this repository owns
+
+The declarations, the owner's approval of a project's file, the choice of finders, one door per
+caller, the agent's guide, the checks, and the pages.
+
+It does not own a transport, the MCP projection, a cache rule's mechanism, a database driver,
+personal data or repositories. Each has a module, and a fix one needs lands there.
+
+## Resource map
+
+| Set | Name | Kind | How |
+|---|---|---|---|
+| source | `urn:hearth:source:name:{name}` | **atom** | one declaration: its kind, where it is, its copy rule, the names of its secrets |
+| caller | `urn:hearth:caller:name:{name}` | **atom** | who it is, how it proves that, its grant, its tools |
+| topology | `urn:hearth:topology:name:{name}` | **atom** | which machine is mounted at which prefix |
+| approval | `urn:hearth:approval:digest:{digest}` | **atom** | the owner's yes to one exact project file |
+| project | `urn:hearth:project:name:{name}` | composition | a repository's declared sources, with their approval |
+| peer | `urn:hearth:peer:name:{name}` | composition | what the finders reported, beside what the owner enrolled |
+| peers a finder sees | `urn:hearth:peer:finder:{finder}` | composition | `file`, `mdns` or `rendezvous` |
+| route | `urn:hearth:route:prefix:{prefix}` | composition | which source or peer answers, how it was found, its copy rule |
+| guide | `urn:hearth:guide:caller:{name}` | composition | what this caller can read here, as a page of plain text |
+| status | `urn:hearth:status:source:{name}` | composition | whether it answers, when it last did, and why an answer was not kept |
+| check | `urn:hearth:check:name:{name}` | small function | one check of this installation, with its fix |
+| view | `urn:hearth:view:{…}` | composition | ikigai-ui pages and forms, generated from each resource's contract |
+
+Four atoms hold state. Everything else is composed. `urn:hearth:` is sealed: no source or mounted
+peer can answer for a name under it.
+
+**Context.** Each caller is a corridor whose ceiling is its grant. Each project is a corridor over
+its own sources, so two projects can each have a `database`.
+
+## Callers and grants
+
+**The host never lends its own authority.** A request is resolved under the caller's grant, and
+the capability it carries to a peer is the caller's, narrowed again by the peer's own limit. A
+caller that reaches this host gains nothing the owner did not grant to that caller.
+
+- **No door is unlimited by default.** Most ikigai hosts serve their owner's socket with full
+  authority. This one does not.
+- **An agent's list is its configured tools**, and three general ones over the same grant: find a
+  name, describe it, read it. What the grant does not allow is missing from the list, and refused
+  if it is called anyway.
+- **A grant can be narrowed for one task, with an end time.** It is never widened by its holder.
+
+An example: an agent that plans meetings holds the scope for free and busy times. It gets a
+free/busy tool. Event titles, places and guests are not in its list, and the machine that owns
+the calendar refuses them too.
+
+**What this does not protect against.** A program running as the same operating-system user can
+read that user's files and dial that user's other sockets, whatever this host decides. The grant
+is a real boundary for a caller on another machine, for one running as another user, and for one
+confined to its door by a sandbox. For an agent with a shell in the owner's own account it is a
+limit the agent is given, not one it cannot get around. The guide and the control panel say which
+of the two applies to each caller.
+
+## Doors
+
+| Door | For | How a caller proves who it is | Build feature |
+|---|---|---|---|
+| socket | local hosts and tools | a socket of its own, whose ceiling is its grant | always built |
+| MCP | agents, over standard input and output | started for one named caller | always built |
+| QUIC | ikigai hosts and clients on other machines | its enrolled client certificate | `quic` |
+| REST | programs in any language, and the control panel | see below | `rest` |
+
+`quic` and `rest` are on by default, so an ordinary install can reach other machines. A build that
+leaves one out says so at start, and refuses a declaration that needs it by naming the feature. A
+door that is built is still closed until the configuration opens it.
+
+**Every door serves the same names under the same grants.** A door never adds an operation, and a
+refusal means the same thing at each one.
+
+**REST.**
+
+- **Paths are the names.** `urn:hearth:source:name:calendar` is `/hearth/source/name/calendar`.
+  The mapping is ikigai-web's, not a second one written here.
+- **Methods are the verbs.** GET reads, PUT writes, DELETE deletes, HEAD asks whether it is there,
+  OPTIONS describes. A method the resource does not have answers 405 with the ones it has.
+- **Copies work outside too.** An answer carries an ETag, and `If-None-Match` answers 304. A write
+  carries `If-Match`, and a stale one is refused with 412.
+- **A refusal is a problem document** (RFC 9457) that names the missing grant when the caller may
+  know the resource exists, and says "not found" when it may not.
+- **The description is per caller.** The OpenAPI document lists what this caller may do, from the
+  same contracts the tools come from.
+- **It listens on this machine only** until the configuration names another address, and then it
+  needs TLS.
+- **There is no anonymous caller**, on this machine either: any page or program there can reach a
+  local port. A program presents its enrolled client certificate. Signed requests (RFC 9421)
+  follow when ikigai-http offers them. A person signs in with a passkey. A bearer token is not
+  offered in the first version, because whoever copies one can use it.
+- **A browser page from another site is refused**: no cross-origin access unless the configuration
+  names the origin.
+
+## Finding, trusting, mounting
+
+These are three separate steps, and only the owner takes the last two.
+
+1. **Find.** A finder reports a name and an address. The file finder reads an address the owner
+   wrote. The mDNS finder listens on the local network. The rendezvous finder reads short-lived,
+   signed records at a meeting point the owner chose.
+2. **Trust.** The machine's certificate is one the owner enrolled. A finder cannot enroll one.
+3. **Mount.** The topology says which prefix goes to which machine. Nothing that was only found
+   is mounted.
+
+**Rendezvous.** The first meeting point is a layer on an ikigai layer host: it already
+has identities, enrollment, and entries whose author the host stamps. A record carries a name, addresses
+and an expiry, and it is signed by the machine it describes. A distributed table, as IPFS uses,
+can be a later finder.
+
+**Finding is not reaching.** Two machines behind home routers can find each other and still not
+connect. They need an address one of them can reach, a private network between them, or a relay.
+The first version requires one of the first two and says so in its check.
+
+**A topology is a resource too.** It can be read from a file, from another host or by its hash.
+It takes effect only when the owner signed it or approved that exact content.
+
+**Loops.** With many hosts mounting one router, a loop is an ordinary mistake: a host mounts the
+router, and the router mounts the host. A request that would pass through the same host twice is
+refused at once and names the hosts it passed. The two mounts themselves stay valid.
+
+**Which host answers first.** A host that uses this router answers its own names itself and asks
+the router for the rest.
+
+## Local copies
+
+Every source and every mounted peer has one rule.
+
+| Rule | When a copy is kept | Needs |
+|---|---|---|
+| `forever` | the name is a hash, and the content was checked against it | immutable mounted answers in ikigai-core |
+| `until-told` | the owner's machine reports each change | changes that cross a mount |
+| `ask` | the owner says "unchanged" when asked | a validator from the source, such as an ETag |
+| `up-to` an age | the owner allows an answer that old | an answer that states its age |
+| `never` | no copy | nothing: this is the default |
+
+- A copy is kept per capability. One caller's copy is never another's answer unless the source
+  declares that it does not depend on who asks.
+- Copies are in memory. A source may ask for disk, and then they are sealed.
+- When a chain of hosts is used, each one passes a change on, or it may not use `until-told`.
+- When the connection that reports changes is lost, `until-told` keeps nothing until it is back.
+- When the owner withdraws a grant, the copies made under it are dropped at the next contact. A
+  host that is offline can go on reading a copy until its age limit. So a source with personal
+  data stays in memory with a short limit.
+
+## Sources
+
+| Kind | Module |
+|---|---|
+| `file` | ikigai-fs |
+| `repo` | ikigai-browse, ikigai-repo |
+| `peer` | any mounted ikigai host |
+| `database` | the SQL module (not built) |
+| `api` | ikigai-http, with an OpenAPI document where there is one |
+| `content` | verified content by hash (not built) |
+
+A source file names a secret and never holds one.
+
+A repository may carry its own sources in `.ikigai/hearth.toml`. The host shows the owner what the
+file would add and which secrets it names. It takes effect after the owner approves that exact
+content, and an edited file asks again. **Cloning a repository grants nothing.**
+
+An illustration of a source and a caller; the keys are settled by the first build item:
+
+```toml
+# source/calendar.toml
+kind = "peer"
+peer = "office-mac"
+prefix = "urn:personal:calendar"
+copy = "never"
+
+# caller/planner.toml
+door = "socket"
+grant = ["urn:cap:personal:calendar:read:freebusy"]
+source = ["calendar"]
+```
+
+## Control panel
+
+Pages for sources, callers, machines and checks. Each shows the current state in words, and each
+refusal names the grant that would allow it. Forms are generated from the resources' contracts.
+A change there writes the same declaration file a person can edit, so neither is the special way.
+A write needs the owner's own proof (a passkey), not only a connection from this machine.
+
+## Order of work
+
+1. In the modules: list a mounted host's tools once instead of once per tool; refuse a mount
+   loop.
+2. Here: declarations, the socket, MCP and QUIC doors, `file`, `repo` and `peer` sources, the
+   tools, the guide and the checks. Then the REST door.
+3. Two machines in daily use, one reading the other's calendar and contacts.
+4. `until-told`, then `forever`.
+5. One database source and one API source, declared by a project.
+6. The control panel.
+7. Rendezvous, then content by hash.
+
+## Lessons this starts from
+
+- An earlier standalone server for repositories was folded into gonk when it grew into a second
+  home for the same features. This host stays a composition of modules for that reason.
+- Measured on 2026-12-31 on one Mac: listing the tools of one mounted host with 2,304 names took
+  35.4 seconds, 35.0 of them in 16 repeated listings. A router makes long listings ordinary, so a
+  listing is asked for once and by prefix.
+- Three hosts chained by mounts on one Mac answered a file read in 0.08 ms at the median, against
+  0.02 ms at the host that owned the file. No network was involved.

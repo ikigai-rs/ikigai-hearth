@@ -1,0 +1,22 @@
+[package]
+name = "ikigai-hearth"
+description = "A personal ikigai host: one place that finds, routes to and caches files, repositories, machines, databases and APIs, for people and agents."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["ikigai", "roc", "agents", "mcp", "routing"]
+categories = ["command-line-utilities"]
+# A scaffold: nothing is published until the host starts and answers a caller.
+publish = false
+
+[features]
+# The doors a build can leave out. Both are on by default so that an ordinary install reaches other
+# machines; `--no-default-features` builds the socket and MCP doors alone. Empty until each lands.
+default = ["quic", "rest"]
+quic = []
+rest = []
+
+[dependencies]
