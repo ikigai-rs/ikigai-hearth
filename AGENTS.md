@@ -1,9 +1,9 @@
 # Working in this repository
 
-`ikigai-hearth` is a scaffold today: a personal host that routes to and caches what a person has,
-for people, agents and other ikigai hosts. Read [docs/design/hearth.md](docs/design/hearth.md)
-first. These rules are for every agent and every person working here. `CLAUDE.md` is a link to
-this file.
+`ikigai-hearth` is a personal host that routes to and caches what a person has, for people, agents
+and other ikigai hosts. The README says what is built so far. Read
+[docs/design/hearth.md](docs/design/hearth.md) first. These rules are for every agent and every
+person working here. `CLAUDE.md` is a link to this file.
 
 - **The host stays thin.** It reads declarations, binds doors and mounts modules. A transport, a
   database, a protocol face or a caching rule belongs in its own module, and a fix one of them

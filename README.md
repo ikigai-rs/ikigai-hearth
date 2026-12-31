@@ -28,8 +28,109 @@ grants.
 It is a thin binary over ikigai's modules. Files, repositories, personal data, databases and
 transports each stay in their own module.
 
-Status: scaffold. This page describes the design in [docs/design/hearth.md](docs/design/hearth.md).
-Nothing is built and nothing is published.
+That is the design, in full in [docs/design/hearth.md](docs/design/hearth.md). The next section is
+what works today. Nothing is published.
+
+## What works today
+
+Files of a directory and other ikigai hosts, for callers on the same machine. Each caller has a
+socket of its own, and what it can do there is what its declaration grants. It runs on macOS and
+Linux.
+
+Not built yet: MCP, QUIC, REST, repositories, databases, APIs, local copies, finding machines, and
+the control panel.
+
+```sh
+cargo install --locked --path crates/ikigai-hearth
+ikigai-hearth check    # what is wrong with the declarations, all at once; changes nothing
+ikigai-hearth serve    # answers every caller until it is stopped
+```
+
+### Declare what you have
+
+One TOML file for each source and each caller, in the config home every ikigai host uses
+(`~/.config/ikigai`, or `$XDG_CONFIG_HOME/ikigai`). The file's name is the source's or the caller's
+name: lowercase letters, digits and single hyphens.
+
+```toml
+# ~/.config/ikigai/hearth/source/notes.toml
+kind = "file"
+prefix = "urn:notes"
+directory = "~/notes"
+```
+
+```toml
+# ~/.config/ikigai/hearth/source/calendar.toml
+kind = "peer"
+prefix = "urn:personal:calendar"
+socket = "~/run/office-mac.sock"
+```
+
+```toml
+# ~/.config/ikigai/hearth/caller/planner.toml
+door = "socket"
+grant = ["urn:cap:personal:calendar:read:freebusy"]
+source = ["calendar"]
+```
+
+| Source key | Needed | Meaning |
+|---|---|---|
+| `kind` | yes | `"file"`, the files of one directory, or `"peer"`, another ikigai host |
+| `prefix` | yes | what every name of this source begins with, without a colon at the end; no two sources overlap |
+| `directory` | for `file` | the directory, beginning with `/` or `~/` |
+| `socket` | for `peer` | the Unix socket the other host listens on, beginning with `/` or `~/` |
+| `copy` | no | how long a copy may be kept; `"never"`, the default, is the only rule so far |
+
+| Caller key | Needed | Meaning |
+|---|---|---|
+| `door` | yes | how it connects; `"socket"` is the only door so far |
+| `grant` | yes | the scopes it holds, each written whole; `[]` is none |
+| `source` | yes | the sources it can reach, by name; `[]` is none |
+
+An unknown key, or anything else wrong, stops the host from starting, in a sentence that names the
+file, the key and the fix. Declarations are read when the host starts, so restart it after a
+change.
+
+### Use it
+
+A caller connects to its own socket, `~/.ikigai/hearth/caller/{name}.sock`. From another ikigai
+host, that is one mount line in its configuration:
+
+```toml
+mount = "prefer urn:notes:=~/.ikigai/hearth/caller/agent.sock"
+```
+
+- **A `file` source** answers `urn:notes:plan/today.md` with that file, and `urn:notes:` with the
+  names in the directory. It is read-only. A path that leaves the directory is refused, through a
+  link too. The caller needs a scope for the path: `urn:cap:fs:read:.` is the whole directory,
+  `urn:cap:fs:read:plan` one part of it. A path like that counts from the top of every `file`
+  source the caller can reach. To allow different parts of two sources, write the scopes with
+  whole paths, such as `urn:cap:fs:read:/home/me/notes/plan`.
+- **A `peer` source** has the names the other host gives them: the prefix chooses which of its names
+  are here and does not rename them. The host may be down when this one starts. A read then says
+  within a second that the source is not answering, and works again once it does.
+
+What a source is not listed for, a caller cannot tell from what does not exist.
+
+Four more names describe the host. Each takes a scope of its own and answers as plain text, or as
+Turtle with `as=text/turtle`. A caller can read them about itself and its own sources only.
+
+| Name | Scope | Says |
+|---|---|---|
+| `urn:hearth:source:name:{name}` | `urn:cap:hearth:read:source` | what the source is and where |
+| `urn:hearth:caller:name:{name}` | `urn:cap:hearth:read:caller` | the grant and the sources |
+| `urn:hearth:route:prefix:{prefix}` | `urn:cap:hearth:read:route` | which source answers there |
+| `urn:hearth:status:source:{name}` | `urn:cap:hearth:read:status` | whether it answers now, and when it last did |
+
+### What a grant does not do
+
+A program running as you can read your files and connect to your other sockets, this host's
+included, whatever its own grant says. The grant is a limit such a program is given. It is a
+boundary only for one that is confined to its socket, by a sandbox for example. A socket accepts no
+other user of the machine.
+
+To try the host without touching your own files, give it directories of its own:
+`ikigai-hearth --config-home <dir> --data-home <dir> serve`.
 
 ## License
 

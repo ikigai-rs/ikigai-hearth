@@ -5,5 +5,16 @@ that carries it.
 
 ## Unreleased
 
+- The first working host. `ikigai-hearth serve` answers each declared caller at a socket of its own,
+  and `ikigai-hearth check` reports everything wrong with the declarations without changing
+  anything.
+- Sources of two kinds: `file`, the files of one directory, read-only, and `peer`, another ikigai
+  host over its Unix socket. A peer may be down when the host starts, and is used again as soon as
+  it answers.
+- A caller reaches only the sources it lists, with only the scopes it is granted. No door has the
+  owner's authority.
+- `urn:hearth:source:name:{name}`, `urn:hearth:caller:name:{name}`,
+  `urn:hearth:route:prefix:{prefix}` and `urn:hearth:status:source:{name}`, as plain text and
+  Turtle.
 - The repository: a workspace with one empty crate, CI, the design, the agent rules and the
   accessibility statement. Nothing runs yet.
