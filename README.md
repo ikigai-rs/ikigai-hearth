@@ -73,6 +73,13 @@ grant = ["urn:cap:personal:calendar:read:freebusy"]
 source = ["calendar"]
 ```
 
+```toml
+# ~/.config/ikigai/hearth/caller/agent.toml
+door = "socket"
+grant = ["urn:cap:fs:read:."]
+source = ["notes"]
+```
+
 | Source key | Needed | Meaning |
 |---|---|---|
 | `kind` | yes | `"file"`, the files of one directory, or `"peer"`, another ikigai host |
@@ -105,12 +112,20 @@ mount = "prefer urn:notes:=~/.ikigai/hearth/caller/agent.sock"
   link too. The caller needs a scope for the path: `urn:cap:fs:read:.` is the whole directory,
   `urn:cap:fs:read:plan` one part of it. A path like that counts from the top of every `file`
   source the caller can reach. To allow different parts of two sources, write the scopes with
-  whole paths, such as `urn:cap:fs:read:/home/me/notes/plan`.
+  whole paths, such as `urn:cap:fs:read:/home/me/notes/plan`. A file of more than 64 MiB is
+  refused.
 - **A `peer` source** has the names the other host gives them: the prefix chooses which of its names
   are here and does not rename them. The host may be down when this one starts. A read then says
-  within a second that the source is not answering, and works again once it does.
+  within a second that the source is not answering, and works again within a few seconds of its
+  return. A host that freezes while it is answering can hold that read for up to five minutes.
+- **A caller's scopes go to every peer it lists, as they are**, and mean there what that host takes
+  them to mean. `urn:cap:fs:read:.` is every file of a peer that serves files under the prefix. A
+  scope to write or delete works there too: only a `file` source is read-only here. The peer's own
+  limit still applies.
 
-What a source is not listed for, a caller cannot tell from what does not exist.
+A caller cannot tell a source it does not list from one that does not exist. Inside a source it
+does list, it can learn that a name exists and which scope that name needs, though not what it
+says.
 
 Four more names describe the host. Each takes a scope of its own and answers as plain text, or as
 Turtle with `as=text/turtle`. A caller can read them about itself and its own sources only.

@@ -117,6 +117,12 @@ pub struct Serving {
     pub banner: String,
 }
 
+impl Serving {
+    pub fn process(&self) -> u32 {
+        self.child.id()
+    }
+}
+
 impl Drop for Serving {
     fn drop(&mut self) {
         let _ = self.child.kill();

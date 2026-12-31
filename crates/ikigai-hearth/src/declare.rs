@@ -18,6 +18,9 @@ pub const DIRECTORY: &str = "hearth";
 /// The longest path a Unix socket can have here, without its closing NUL.
 pub const SOCKET_PATH_MAX: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
 
+/// The longest declaration that is read, in bytes. One of a few hundred is long already.
+const DECLARATION_MAX: u64 = 65_536;
+
 /// The prefixes a source may not take, with whose they are.
 const TAKEN: [(&str, &str); 3] = [
     (crate::OWN_PREFIX, "this host's own names"),
@@ -232,13 +235,10 @@ impl Reading<'_> {
                 );
                 continue;
             }
-            let text = match std::fs::read_to_string(self.homes.config.join(&inside).join(&entry)) {
+            let text = match declaration(&self.homes.config.join(&inside).join(&entry)) {
                 Ok(text) => text,
-                Err(e) => {
-                    self.say(
-                        &shown,
-                        format_args!("it cannot be read ({e}); make it a text file you can read."),
-                    );
+                Err(problem) => {
+                    self.say(&shown, problem);
                     files.push((name.to_string(), None));
                     continue;
                 }
@@ -287,7 +287,7 @@ impl Reading<'_> {
                     socket: socket.and_then(|at| self.peer_socket(file, at))?,
                 }
             }
-            later @ ("repo" | "database" | "api" | "content") => {
+            later @ ("repo" | "database" | "api" | "content" | "pod") => {
                 self.say(
                     &file.shown,
                     format_args!("`kind` is \"{later}\", which is not built yet; {KINDS}"),
@@ -563,7 +563,7 @@ impl Reading<'_> {
 
     fn peer_socket(&mut self, file: &File, at: PathBuf) -> Option<PathBuf> {
         let shown = at.to_string_lossy().into_owned();
-        if at.starts_with(self.homes.doors()) {
+        if self.is_own_door(&at) {
             self.say(
                 &file.shown,
                 format_args!(
@@ -586,6 +586,15 @@ impl Reading<'_> {
             return None;
         }
         Some(at)
+    }
+
+    /// Whether `socket` is in this host's own directory of doors, by any way there: a link, or
+    /// `..`.
+    fn is_own_door(&self, socket: &Path) -> bool {
+        let doors = self.homes.doors();
+        let real = |at: &Path| std::fs::canonicalize(at).ok();
+        socket.starts_with(&doors)
+            || real(&doors).is_some_and(|doors| socket.parent().and_then(real) == Some(doors))
     }
 
     /// Whether the operating system can bind this caller's socket.
@@ -635,6 +644,26 @@ impl Reading<'_> {
             self.problems.push(problem);
         }
     }
+}
+
+/// The text of a declaration, or what is wrong with the file. Its kind and length are looked at
+/// before it is opened: reading a pipe waits for a writer, and a very long file is no declaration.
+fn declaration(at: &Path) -> Result<String, String> {
+    let unread =
+        |e: std::io::Error| format!("it cannot be read ({e}); make it a text file you can read.");
+    let found = std::fs::metadata(at).map_err(unread)?;
+    if !found.is_file() {
+        return Err(
+            "it is not a file; put a text file of this name here, or take it away.".to_string(),
+        );
+    }
+    if found.len() > DECLARATION_MAX {
+        return Err(format!(
+            "it is longer than {DECLARATION_MAX} bytes, which no declaration needs; shorten it or \
+             take it away."
+        ));
+    }
+    std::fs::read_to_string(at).map_err(unread)
 }
 
 /// That `directory` is one only its owner can enter, or is not there yet.

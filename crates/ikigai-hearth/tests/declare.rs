@@ -79,11 +79,16 @@ fn a_source_is_refused_by_file_key_and_fix() {
         "hearth/source/notes.toml: `kind` is \"folder\", which is not a kind of source; use \
          \"file\" or \"peer\"."
     );
-    assert_eq!(
-        source("kind = \"repo\"\nprefix = \"urn:notes\""),
-        "hearth/source/notes.toml: `kind` is \"repo\", which is not built yet; use \"file\" or \
-         \"peer\"."
-    );
+    for later in ["repo", "database", "api", "content", "pod"] {
+        let text = format!("kind = \"{later}\"\nprefix = \"urn:notes\"");
+        assert_eq!(
+            one(|home| home.source("notes", &text)),
+            format!(
+                "hearth/source/notes.toml: `kind` is \"{later}\", which is not built yet; use \
+                 \"file\" or \"peer\"."
+            )
+        );
+    }
     assert_eq!(
         source("prefix = \"urn:notes\""),
         "hearth/source/notes.toml: `kind` is missing; add it, such as kind = \"file\"."

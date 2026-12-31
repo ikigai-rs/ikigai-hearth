@@ -16,5 +16,4 @@ that carries it.
 - `urn:hearth:source:name:{name}`, `urn:hearth:caller:name:{name}`,
   `urn:hearth:route:prefix:{prefix}` and `urn:hearth:status:source:{name}`, as plain text and
   Turtle.
-- The repository: a workspace with one empty crate, CI, the design, the agent rules and the
-  accessibility statement. Nothing runs yet.
+- The repository: a workspace, CI, the design, the agent rules and the accessibility statement.

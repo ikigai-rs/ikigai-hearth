@@ -4,6 +4,7 @@
 //! what a host that starts before its peers, and outlives them, has to add: dial on first use,
 //! say within a second that a peer is down, and use it again as soon as it is back.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -15,6 +16,8 @@ use ikigai_ipc::{HelloMode, IpcResolver};
 use ikigai_resolve::{CacheStatus, MountedRemote, Resolver, RunContext};
 use jiff::Timestamp;
 
+use crate::text::plain;
+
 /// How long a peer has to say hello before it counts as down: with the rest of a read, under the
 /// second a caller is promised.
 const HELLO: Duration = Duration::from_millis(700);
@@ -25,6 +28,10 @@ const SILENT_FOR: Duration = Duration::from_secs(5);
 
 /// How long a peer has to describe a name: less than the 30 seconds the caller waits for us.
 const DESCRIBE: Duration = Duration::from_secs(20);
+
+/// How long after an answer an open connection is used without asking whether the peer is still
+/// there. One that froze keeps its connections open, and a call on one of them would wait minutes.
+const LATELY: Duration = Duration::from_secs(1);
 
 /// Connections kept open between calls. More are opened when more calls run at once.
 const IDLE_MAX: usize = 8;
@@ -46,6 +53,8 @@ struct Seen {
     failures: u64,
     silent_until: Option<Instant>,
     answered: Option<Timestamp>,
+    /// `answered` again, on the clock nobody sets.
+    answered_at: Option<Instant>,
 }
 
 impl Peer {
@@ -87,6 +96,7 @@ impl Peer {
         let mut seen = locked(&self.seen);
         seen.silent_until = None;
         seen.answered = Some(Timestamp::now());
+        seen.answered_at = Some(Instant::now());
     }
 
     fn failures(&self) -> u64 {
@@ -102,11 +112,18 @@ impl Peer {
 
     /// An open connection, or a new one.
     fn connection(&self) -> Result<IpcResolver, Error> {
-        let silent = locked(&self.seen).silent_until;
+        let (silent, answered) = {
+            let seen = locked(&self.seen);
+            (seen.silent_until, seen.answered_at)
+        };
         if silent.is_some_and(|until| Instant::now() < until) {
             return Err(self.down());
         }
-        if let Some(open) = locked(&self.idle).pop() {
+        let idle = locked(&self.idle).pop();
+        if let Some(open) = idle {
+            if !answered.is_some_and(|at| at.elapsed() < LATELY) {
+                self.probe().map_err(|_| self.down())?;
+            }
             return Ok(open);
         }
         // The timeout given to a connection is also the longest silence it allows in every later
@@ -174,7 +191,12 @@ impl Resolver for Peer {
         run: &RunContext,
     ) -> Result<(Representation, CacheStatus), Error> {
         Peer::never_as_owner(&request, capability)?;
-        self.call(|open| open.issue_as_in_run(request, capability, run))
+        let describes = request.verb == Verb::Meta;
+        let answer = self.call(|open| open.issue_as_in_run(request, capability, run));
+        match describes {
+            true => answer.map_err(printable),
+            false => answer,
+        }
     }
 
     fn is_cached(&self, _: &Request, _: &Capability) -> bool {
@@ -186,11 +208,21 @@ impl Resolver for Peer {
     }
 
     fn try_entries(&self) -> Result<Option<Vec<SpaceEntry>>, Error> {
-        self.call(IpcResolver::try_entries)
+        self.call(IpcResolver::try_entries).map_err(printable)
     }
 
     fn transport(&self) -> String {
         "a Unix socket".to_string()
+    }
+}
+
+/// A peer's refusal to describe itself, in words that are safe to print: they can end up on this
+/// host's terminal.
+fn printable(error: Error) -> Error {
+    let said = error.to_string();
+    match plain(&said) {
+        Cow::Borrowed(_) => error,
+        Cow::Owned(said) => Error::Endpoint(said),
     }
 }
 
@@ -232,8 +264,8 @@ impl PeerSpace {
         Arc::clone(&mounted.1)
     }
 
-    /// Whether `name` is the prefix or below it. A mount compares only the spelling, so
-    /// `urn:notes` would take `urn:notesbook` too.
+    /// Whether `name` is the prefix or below it. A prefix ends at a colon: `urn:notesbook` is not
+    /// below `urn:notes`.
     fn holds(&self, name: &str) -> bool {
         name.strip_prefix(&self.prefix)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
@@ -242,10 +274,18 @@ impl PeerSpace {
 
 impl Space for PeerSpace {
     fn resolve(&self, request: &Request, scope: &Scope) -> Resolution {
-        match self.holds(request.target.as_str()) {
-            true => self.mounted().resolve(request, scope),
-            false => Resolution::Miss,
+        let name = request.target.as_str();
+        if !self.holds(name) {
+            return Resolution::Miss;
         }
+        // The row a mount lists in place of the names of a peer that is down. Only the mount that
+        // listed it knows why, so it is not made new to answer this.
+        let row = name.strip_prefix(&self.prefix) == Some(":ikigai:mount-unavailable");
+        let mounted = match row {
+            true => Arc::clone(&locked(&self.mounted).1),
+            false => self.mounted(),
+        };
+        mounted.resolve(request, scope)
     }
 
     fn entries(&self) -> Option<Vec<SpaceEntry>> {

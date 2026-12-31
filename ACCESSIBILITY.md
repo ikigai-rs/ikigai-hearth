@@ -43,7 +43,9 @@ What the host emits today, all of it plain text without color:
 - what it says about itself at `urn:hearth:…`, one fact to a line with its word first
   (`tests/serve.rs`);
 - the sentence a caller reads when this host refuses a request or a source is not answering
-  (`tests/serve.rs`).
+  (`tests/serve.rs`);
+- the lines `serve` prints while it runs when a peer or a connection fails. ikigai-resolve and
+  ikigai-ipc write them, and no test here pins them.
 
 Not emitted yet, and listed here when they are:
 
@@ -82,6 +84,7 @@ No conformance claim. The terminal text has been checked by tests only. No page 
 | Start lines and request refusals pinned by tests | Pass | `tests/serve.rs` |
 | Each problem is one line that names the file, the key and the fix | Pass | `tests/declare.rs` |
 | Nothing in a declaration reaches the terminal as a control character | Pass | `nothing_a_file_holds_reaches_the_terminal_as_a_command` in `tests/declare.rs`; `src/text.rs` |
+| Nothing a peer refuses with reaches the terminal as a control character | Pass | `nothing_a_peer_says_reaches_the_terminal_as_a_command` in `tests/hostile.rs` |
 | Help fits a terminal of 80 columns | Pass | `the_command_line_says_what_it_takes` in `tests/declare.rs` |
 | Terminal text at 200% and 400% zoom | Blocked | not run: needs a person at a terminal |
 | Terminal text read by a screen reader | Blocked | no screen-reader session has been run |
@@ -93,6 +96,8 @@ No conformance claim. The terminal text has been checked by tests only. No page 
 - A long path is printed whole and wraps where the terminal wraps it.
 - The words an operating system or the TOML reader gives for a failure are passed on as they are,
   and some are terse.
+- The lines `serve` prints when a peer fails are long and use the words of ikigai's modules, not
+  this program's.
 
 ## Contributor requirements
 
