@@ -29,6 +29,9 @@ Four kinds of caller use it, and each one is a caller with a grant:
 6. A project may declare its own resources, from a database or an API for example.
 7. It has a control panel.
 8. Callers reach it over a local socket, QUIC, REST or MCP.
+9. It reads from Solid pods, wherever they are hosted. It does not host one.
+10. Its front is ikigai-ui's RDF views: what a person sees is a query over what this host knows and
+    serves, drawn by a shared renderer.
 
 ## What this repository owns
 
@@ -183,6 +186,7 @@ Every source and every mounted peer has one rule.
 | `database` | the SQL module (not built) |
 | `api` | ikigai-http, with an OpenAPI document where there is one |
 | `content` | verified content by hash (not built) |
+| `pod` | ikigai-http for public documents; signed-in reads are not built (see Pods) |
 
 A source file names a secret and never holds one.
 
@@ -205,6 +209,55 @@ grant = ["urn:cap:personal:calendar:read:freebusy"]
 source = ["calendar"]
 ```
 
+## Pods
+
+A Solid pod is a place on the web where a person keeps documents and decides who may read them.
+**A pod is a source here, and this host is never a pod server.** A pod server is public, always on,
+and answers strangers. This host is private and can reach much of what a person has, so the two do
+not share a process. A pod also needs a web address of its own. Both can run on one machine, as two
+programs.
+
+Reading a pod happens in three steps, each useful alone:
+
+1. **Public documents, in any pod.** No sign-in. A source names the pod's root address, and a
+   caller reads documents and folder listings under it.
+2. **Private documents, in a pod on an ikigai host.** That host is a peer, and the caller's grant
+   goes with the request. This needs a grant on a whole pod to be narrowed to one folder, which
+   ikigai-core cannot do yet.
+3. **Private documents, in anyone's pod.** This host signs in to the pod and holds the sign-in. An
+   agent never sees it. This needs Solid's sign-in, whose tokens are bound to a key (DPoP), and
+   that waits for a library we trust.
+
+The rules for all three:
+
+- **A source is one pod, or one folder in it.** A read outside that address is refused, and so is a
+  redirect that leaves it.
+- **Links are data.** A document that names another address does not make this host read it.
+- **Two limits apply, and the narrower one wins:** what the pod's owner allows this host, and what
+  this host's owner allows the caller.
+- **Copies use `ask`.** A pod server that sends an ETag can answer "unchanged", so a copy here is
+  safe without any change crossing a mount. A server that sends none gets `never`.
+- **Reading comes first.** Writing to a pod can make private data public, so it is a separate
+  decision for each source, off by default, and not part of these steps.
+
+## What people see
+
+The front of this host is made of ikigai-ui's **lenses**. A lens pairs a read-only query with a
+renderer: the query chooses what is shown, and the renderer draws it as a graph, table, tree, board
+or timeline.
+
+- **The host itself is a graph.** Callers, sources, machines, routes and copies answer as RDF, so
+  one lens can draw who reaches what, and through which machine.
+- **So is much of what it serves.** A document in a pod, a contact or a repository's history opens
+  in the lenses for its type, with no page written for it here.
+- **A view shows what its viewer may see.** Its query runs under the viewer's grant, and a part
+  that is withheld says so. Drawing the same view under a caller's grant shows the owner what that
+  caller would get.
+- **A drawing is never the only form.** Each graph has the same content as text or a table, reached
+  by keyboard.
+- **No renderer lives here.** A lens this host needs is data in this repository. A new way to draw
+  belongs in ikigai-ui.
+
 ## Control panel
 
 Pages for sources, callers, machines and checks. Each shows the current state in words, and each
@@ -221,8 +274,11 @@ A write needs the owner's own proof (a passkey), not only a connection from this
 3. Two machines in daily use, one reading the other's calendar and contacts.
 4. `until-told`, then `forever`.
 5. One database source and one API source, declared by a project.
-6. The control panel.
+6. The front: lenses over the host and its sources, then the control panel's forms.
 7. Rendezvous, then content by hash.
+
+Public pod documents can start once the first host works. The other two pod steps wait for what
+they name.
 
 ## Lessons this starts from
 
