@@ -1,0 +1,348 @@
+//! The four names this host answers itself: its sources, its callers, its routes and whether each
+//! source answers. They describe this host's own declarations, so no module can hold them.
+//!
+//! A caller's kernel binds only the ones about that caller and its sources, each at its exact
+//! name. So any other is not found, in the words a name nobody bound is not found, and the
+//! caller's listing has every name it may ask about here.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use ikigai_core::{
+    media_type_essence, ActionSpec, ArgSpec, Description, Endpoint, EndpointSpace, Error, Exact,
+    FailureClass, Invocation, ReprType, Representation, Result, Verb,
+};
+use oxrdf::{Literal, NamedNode, Triple};
+use oxttl::TurtleSerializer;
+
+use crate::declare::{Caller, Kind, Source};
+use crate::peer::Peer;
+use crate::text::plain;
+use crate::{caller_iri, route_iri, source_iri, status_iri};
+
+/// This host's terms, defined in `src/vocabulary.ttl`.
+const NS: &str = "https://ikigai-rs.dev/ns/hearth#";
+const IK: &str = "https://ikigai-rs.dev/ns#";
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+const TEXT: &str = "text/plain";
+const TURTLE: &str = "text/turtle";
+
+/// The one copy rule there is so far.
+const COPY: &str = "never";
+/// The one door there is so far.
+const DOOR: &str = "socket";
+
+/// One statement: the word before it in plain text, its predicate, and its value.
+struct Fact {
+    word: &'static str,
+    predicate: String,
+    value: Told,
+}
+
+enum Told {
+    Text(String),
+    Name(String),
+    Time(String),
+    Yes(bool),
+}
+
+fn own(word: &'static str, term: &str, value: Told) -> Fact {
+    Fact {
+        word,
+        predicate: format!("{NS}{term}"),
+        value,
+    }
+}
+
+fn label(name: &str) -> Fact {
+    Fact {
+        word: "name",
+        predicate: RDFS_LABEL.to_string(),
+        value: Told::Text(name.to_string()),
+    }
+}
+
+fn prefix(source: &Source) -> Fact {
+    Fact {
+        word: "prefix",
+        predicate: format!("{IK}prefix"),
+        value: Told::Text(source.prefix.clone()),
+    }
+}
+
+/// Binds what this host says about one source: the source, its route and its status.
+pub(crate) fn bind_source(
+    space: EndpointSpace,
+    name: &str,
+    source: &Source,
+    peer: Option<&Arc<Peer>>,
+) -> EndpointSpace {
+    let (declared, routed) = (source.clone(), source.clone());
+    let (kind, peer) = (source.kind.clone(), peer.cloned());
+    let (this, route, status) = (name.to_string(), name.to_string(), name.to_string());
+    space
+        .bind(
+            Exact::new(source_iri(name)),
+            Record {
+                about: &SOURCE,
+                facts: Box::new(move || source_facts(&this, &declared)),
+            },
+        )
+        .bind(
+            Exact::new(route_iri(&source.prefix)),
+            Record {
+                about: &ROUTE,
+                facts: Box::new(move || route_facts(&route, &routed)),
+            },
+        )
+        .bind(
+            Exact::new(status_iri(name)),
+            Record {
+                about: &STATUS,
+                facts: Box::new(move || status_facts(&status, &kind, peer.as_deref())),
+            },
+        )
+}
+
+/// Binds what this host says about one caller.
+pub(crate) fn bind_caller(space: EndpointSpace, name: &str, caller: &Caller) -> EndpointSpace {
+    let (this, caller) = (name.to_string(), caller.clone());
+    space.bind(
+        Exact::new(caller_iri(name)),
+        Record {
+            about: &CALLER,
+            facts: Box::new(move || caller_facts(&this, &caller)),
+        },
+    )
+}
+
+fn source_facts(name: &str, source: &Source) -> Vec<Fact> {
+    let path = |path: &Path| Told::Text(path.to_string_lossy().into_owned());
+    let place = match &source.kind {
+        Kind::File { directory } => own("directory", "directory", path(directory)),
+        Kind::Peer { socket } => own("socket", "socket", path(socket)),
+    };
+    vec![
+        label(name),
+        own("kind", "kind", Told::Text(source.kind.word().to_string())),
+        prefix(source),
+        place,
+        own("copy", "copy", Told::Text(COPY.to_string())),
+    ]
+}
+
+fn route_facts(name: &str, source: &Source) -> Vec<Fact> {
+    vec![
+        prefix(source),
+        own("source", "source", Told::Name(source_iri(name))),
+        // The word for the finder that reads an address its owner wrote in a file.
+        own("found by", "finder", Told::Text("file".to_string())),
+        own("copy", "copy", Told::Text(COPY.to_string())),
+    ]
+}
+
+fn caller_facts(name: &str, caller: &Caller) -> Vec<Fact> {
+    let mut facts = vec![
+        label(name),
+        own("door", "door", Told::Text(DOOR.to_string())),
+    ];
+    facts.extend(caller.grant.iter().map(|scope| Fact {
+        word: "grant",
+        predicate: format!("{IK}scope"),
+        value: Told::Name(scope.clone()),
+    }));
+    let sources = caller.source.iter();
+    facts.extend(sources.map(|name| own("source", "source", Told::Name(source_iri(name)))));
+    facts
+}
+
+fn status_facts(name: &str, kind: &Kind, peer: Option<&Peer>) -> Vec<Fact> {
+    let (answer, last) = match (kind, peer) {
+        (Kind::Peer { .. }, Some(peer)) => (peer.probe(), peer.last_answered()),
+        (Kind::Peer { .. }, None) => (Err("it is not mounted".to_string()), None),
+        (Kind::File { directory }, _) => {
+            let answer = std::fs::read_dir(directory).map(drop);
+            let last = answer.is_ok().then(jiff::Timestamp::now);
+            (answer.map_err(|e| e.to_string()), last)
+        }
+    };
+    let mut facts = vec![
+        own("source", "source", Told::Name(source_iri(name))),
+        own("answers", "answers", Told::Yes(answer.is_ok())),
+    ];
+    facts.extend(
+        answer
+            .err()
+            .map(|why| own("reason", "reason", Told::Text(why))),
+    );
+    let last = last.map(|at| format!("{at:.0}"));
+    facts.extend(last.map(|at| own("last answered", "lastAnswered", Told::Time(at))));
+    facts
+}
+
+/// What the endpoints of one type share.
+struct About {
+    id: &'static str,
+    class: &'static str,
+    title: &'static str,
+    summary: &'static str,
+    scope: &'static str,
+}
+
+const SOURCE: About = About {
+    id: "hearth-source",
+    class: "Source",
+    title: "A source this host answers for",
+    summary: "One declaration: what kind of source it is, the prefix of its names, where it is \
+              and how long a copy may be kept.",
+    scope: "urn:cap:hearth:read:source",
+};
+
+const CALLER: About = About {
+    id: "hearth-caller",
+    class: "Caller",
+    title: "A caller this host answers",
+    summary: "The door you came in by, the scopes you hold and the sources you can reach.",
+    scope: "urn:cap:hearth:read:caller",
+};
+
+const ROUTE: About = About {
+    id: "hearth-route",
+    class: "Route",
+    title: "Where a prefix leads",
+    summary: "Which source answers for the names under a prefix, how it was found and how long a \
+              copy may be kept.",
+    scope: "urn:cap:hearth:read:route",
+};
+
+const STATUS: About = About {
+    id: "hearth-status",
+    class: "Status",
+    title: "Whether a source answers",
+    summary: "Asks the source now, and says whether it answered, why not, and when it last did \
+              since this host started.",
+    scope: "urn:cap:hearth:read:status",
+};
+
+struct Record {
+    about: &'static About,
+    facts: Box<dyn Fn() -> Vec<Fact> + Send + Sync>,
+}
+
+#[async_trait]
+impl Endpoint for Record {
+    async fn invoke(&self, inv: &Invocation<'_>) -> Result<Representation> {
+        if inv.request.verb != Verb::Source {
+            return Err(Error::Denied(
+                format!(
+                    "`{}` can only be read; what it says is written in this host's declarations",
+                    inv.request.target
+                )
+                .into(),
+            ));
+        }
+        let asked = inv.inline_str("as").unwrap_or(TEXT);
+        match media_type_essence(asked.trim()).as_str() {
+            TEXT => Ok(Representation::new(
+                ReprType::new(TEXT).with_param("charset", "utf-8"),
+                as_text(&(self.facts)()).into_bytes(),
+            )),
+            TURTLE => {
+                let subject = inv.request.target.as_str();
+                let turtle = as_turtle(subject, self.about.class, &(self.facts)())?;
+                Ok(Representation::new(ReprType::new(TURTLE), turtle))
+            }
+            other => Err(Error::InvalidArgument {
+                name: "as".to_string(),
+                detail: format!("`{other}` is not a face of this; ask for {TEXT} or {TURTLE}"),
+            }),
+        }
+    }
+
+    fn name(&self) -> &str {
+        self.about.id
+    }
+
+    fn describe(&self) -> Description {
+        Description::new(self.about.id)
+            .title(self.about.title)
+            .summary(self.about.summary)
+            .verb(Verb::Source)
+            .verb(Verb::Meta)
+            .action(
+                ActionSpec::new(Verb::Source)
+                    .summary(self.about.summary)
+                    .requires(self.about.scope)
+                    .input(
+                        ArgSpec::new("as")
+                            .summary("the face: lines of plain text, or a graph")
+                            .class(format!("{XSD}string"))
+                            .one_of([TEXT, TURTLE])
+                            .default_value(TEXT)
+                            .optional(),
+                    )
+                    .output("text/plain;charset=utf-8")
+                    .output(TURTLE)
+                    .fails(FailureClass::Permanent),
+            )
+    }
+}
+
+/// One fact to a line, its word first, so that it reads in order aloud.
+fn as_text(facts: &[Fact]) -> String {
+    let line = |fact: &Fact| {
+        let value = match &fact.value {
+            Told::Text(text) | Told::Name(text) | Told::Time(text) => plain(text).into_owned(),
+            Told::Yes(yes) => if *yes { "yes" } else { "no" }.to_string(),
+        };
+        format!("{}: {value}\n", fact.word)
+    };
+    facts.iter().map(line).collect()
+}
+
+fn as_turtle(subject: &str, class: &str, facts: &[Fact]) -> Result<Vec<u8>> {
+    let named = |iri: &str| {
+        NamedNode::new(iri).map_err(|e| Error::Endpoint(format!("`{iri}` is not an IRI: {e}")))
+    };
+    let subject = named(subject)?;
+    let mut triples = vec![Triple::new(
+        subject.clone(),
+        named(RDF_TYPE)?,
+        named(&format!("{NS}{class}"))?,
+    )];
+    for fact in facts {
+        let typed = |text: &str, datatype: &str| -> Result<Literal> {
+            let datatype = named(&format!("{XSD}{datatype}"))?;
+            Ok(Literal::new_typed_literal(text, datatype))
+        };
+        let predicate = named(&fact.predicate)?;
+        triples.push(match &fact.value {
+            Told::Text(text) => Triple::new(
+                subject.clone(),
+                predicate,
+                Literal::new_simple_literal(text),
+            ),
+            Told::Name(iri) => Triple::new(subject.clone(), predicate, named(iri)?),
+            Told::Time(at) => Triple::new(subject.clone(), predicate, typed(at, "dateTime")?),
+            Told::Yes(yes) => Triple::new(
+                subject.clone(),
+                predicate,
+                typed(&yes.to_string(), "boolean")?,
+            ),
+        });
+    }
+    let failed = |e: std::io::Error| Error::Endpoint(format!("writing Turtle: {e}"));
+    // One prefix: the serializer writes several in no fixed order, and the same facts are to be the
+    // same bytes.
+    let mut writer = TurtleSerializer::new()
+        .with_prefix("hearth", NS)
+        .map_err(|e| Error::Endpoint(format!("`{NS}` is not an IRI: {e}")))?
+        .for_writer(Vec::new());
+    for triple in &triples {
+        writer.serialize_triple(triple).map_err(failed)?;
+    }
+    writer.finish().map_err(failed)
+}

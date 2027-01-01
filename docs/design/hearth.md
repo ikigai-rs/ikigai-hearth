@@ -1,7 +1,8 @@
 # ikigai-hearth: design
 
-**Status:** agreed in outline on 2026-12-31. Nothing is built. The code is the spec where the two
-differ, once it exists.
+**Status:** agreed in outline on 2026-12-31. Built so far: declarations, `file` and `peer` sources,
+one local socket per caller, and the `source`, `caller`, `route` and `status` names. The code is the
+spec where the two differ. The README has the keys and what works.
 
 ## What it is for
 
@@ -68,7 +69,9 @@ personal data or repositories. Each has a module, and a fix one needs lands ther
 Five atoms hold state. Everything else is composed. `urn:hearth:` is sealed: no source or mounted
 peer can answer for a name under it.
 
-**Context.** Each caller is a corridor whose ceiling is its grant. Each project is a corridor over
+**Context.** Each caller is a corridor whose ceiling is its grant. It is built as a kernel of its own
+that holds only the sources the caller lists and the names that describe them, each bound exactly.
+So a name outside them is missing rather than refused, and no listing can show it. Each project is a corridor over
 its own sources, so two projects can each have a `database`.
 
 ## Callers and grants
@@ -200,6 +203,8 @@ other machines for plain names, and keeps its own copies.
   disk, with a key the page cannot export.
 - **WASI adds a second limit.** A directory the runtime did not open cannot be read, whatever a grant
   here says.
+- **It is a limit on this host, not on an agent.** An agent with a shell on the same machine is no more
+  confined than before. What confines it is where the agent itself runs.
 
 **What has to change first, in the modules:**
 
@@ -310,13 +315,13 @@ A repository may carry its own sources in `.ikigai/hearth.toml`. The host shows 
 file would add and which secrets it names. It takes effect after the owner approves that exact
 content, and an edited file asks again. **Cloning a repository grants nothing.**
 
-An illustration of a source and a caller; the keys are settled by the first build item:
+A source and a caller, with the keys that are built:
 
 ```toml
 # source/calendar.toml
 kind = "peer"
-peer = "office-mac"
 prefix = "urn:personal:calendar"
+socket = "~/run/office-mac.sock"
 copy = "never"
 
 # caller/planner.toml
@@ -324,6 +329,12 @@ door = "socket"
 grant = ["urn:cap:personal:calendar:read:freebusy"]
 source = ["calendar"]
 ```
+
+`socket` says where the peer is until there is a topology. A machine's name, such as
+`peer = "office-mac"`, takes its place once a topology says which machine that is.
+
+A peer keeps the names it has. Two peers that serve the same names cannot both be used until a
+source can give its peer's names another prefix.
 
 ## Pods
 

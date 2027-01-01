@@ -1,0 +1,252 @@
+//! A host in a directory of its own, run by its binary, and a peer that says what it was asked.
+#![allow(dead_code)] // each test file uses its own part of this
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+
+use ikigai_core::{
+    ActionSpec, ArgRef, Capability, Description, Endpoint, EndpointSpace, Error, Exact, Invocation,
+    Iri, Kernel, ReprType, Representation, Request, Verb,
+};
+use ikigai_ipc::{Admission, IpcResolver, Limits};
+use ikigai_resolve::Resolver;
+
+/// A config home and a data home nobody else uses. Under `/tmp` by name, because a socket's path
+/// has to be short and the usual temporary directory on macOS is not.
+pub struct Home {
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    pub fn new() -> Home {
+        let dir = tempfile::Builder::new().prefix("h-").tempdir_in("/tmp");
+        Home { dir: dir.unwrap() }
+    }
+
+    pub fn at(&self, inside: &str) -> PathBuf {
+        self.dir.path().join(inside)
+    }
+
+    pub fn write(&self, inside: &str, text: &str) -> PathBuf {
+        let at = self.at(inside);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, text).unwrap();
+        at
+    }
+
+    pub fn source(&self, name: &str, text: &str) {
+        self.write(&format!("config/hearth/source/{name}.toml"), text);
+    }
+
+    pub fn caller(&self, name: &str, text: &str) {
+        self.write(&format!("config/hearth/caller/{name}.toml"), text);
+    }
+
+    /// A file source over the directory `inside`, which is made.
+    pub fn files(&self, name: &str, prefix: &str, inside: &str) {
+        std::fs::create_dir_all(self.at(inside)).unwrap();
+        let directory = self.at(inside);
+        self.source(
+            name,
+            &format!("kind = \"file\"\nprefix = \"{prefix}\"\ndirectory = {directory:?}\n"),
+        );
+    }
+
+    pub fn peer(&self, name: &str, prefix: &str, socket: &Path) {
+        self.source(
+            name,
+            &format!("kind = \"peer\"\nprefix = \"{prefix}\"\nsocket = {socket:?}\n"),
+        );
+    }
+
+    pub fn grant(&self, name: &str, grant: &[&str], source: &[&str]) {
+        self.caller(
+            name,
+            &format!("door = \"socket\"\ngrant = {grant:?}\nsource = {source:?}\n"),
+        );
+    }
+
+    pub fn door(&self, caller: &str) -> PathBuf {
+        self.at(&format!("data/hearth/caller/{caller}.sock"))
+    }
+
+    pub fn program(&self, words: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ikigai-hearth"));
+        command.arg("--config-home").arg(self.at("config"));
+        command.arg("--data-home").arg(self.at("data"));
+        command.args(words);
+        command
+    }
+
+    pub fn run(&self, words: &[&str]) -> Output {
+        self.program(words).output().unwrap()
+    }
+
+    /// What a program printed, with this directory's own path as `HOME`.
+    pub fn said(&self, bytes: &[u8]) -> String {
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        text.replace(self.dir.path().to_str().unwrap(), "HOME")
+    }
+
+    pub fn serve(&self) -> Serving {
+        let mut child = self
+            .program(&["serve"])
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stderr.take().unwrap());
+        let mut banner = String::new();
+        while !banner.contains("Ready: ") {
+            let read = lines.read_line(&mut banner).unwrap();
+            assert!(read > 0, "it stopped before it was ready: {banner}");
+        }
+        // What it says from here on is read too, or it would have nowhere to say it.
+        std::thread::spawn(move || lines.read_to_end(&mut Vec::new()));
+        Serving {
+            child,
+            banner: self.said(banner.as_bytes()),
+        }
+    }
+}
+
+/// A running `serve`, stopped when the test ends.
+pub struct Serving {
+    child: Child,
+    pub banner: String,
+}
+
+impl Serving {
+    pub fn process(&self) -> u32 {
+        self.child.id()
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// What a caller has: a socket, and nothing else.
+pub struct Client(IpcResolver);
+
+impl Client {
+    pub fn at(socket: &Path) -> Client {
+        Client(ikigai_ipc::connect(socket).unwrap())
+    }
+
+    pub fn issue(&self, verb: Verb, name: &str, args: &[(&str, &str)]) -> Result<String, Error> {
+        let mut request = Request::new(verb, Iri::parse(name).unwrap());
+        for (key, value) in args {
+            request = request.with_arg(*key, ArgRef::Inline(value.as_bytes().to_vec()));
+        }
+        let (answer, _) = self.0.issue_as(request, &Capability::root())?;
+        Ok(String::from_utf8(answer.bytes).unwrap())
+    }
+
+    pub fn read(&self, name: &str) -> Result<String, Error> {
+        self.issue(Verb::Source, name, &[])
+    }
+
+    pub fn listing(&self) -> Vec<String> {
+        let entries = self.0.try_entries().unwrap().unwrap();
+        let mut names: Vec<String> = entries.into_iter().map(|entry| entry.pattern).collect();
+        // The kernel's own names, which every kernel has.
+        names.retain(|name| !name.starts_with("urn:kernel:"));
+        names.sort();
+        names
+    }
+}
+
+pub const FREEBUSY: &str = "urn:cap:personal:calendar:read:freebusy";
+pub const DETAIL: &str = "urn:cap:personal:calendar:read:detail";
+
+/// How long the slow name of a [`Calendar`] takes.
+pub const SLOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A calendar on another host, served to its owner, that keeps what each request was allowed.
+#[derive(Clone, Default)]
+pub struct Calendar {
+    pub held: Arc<Mutex<Vec<Capability>>>,
+}
+
+impl Calendar {
+    pub fn serve(&self, socket: &Path) {
+        let answers = |name: &'static str, scope, answer| Answers {
+            name,
+            scope,
+            answer,
+            held: Arc::clone(&self.held),
+        };
+        let bind = |space: EndpointSpace, answers: Answers| {
+            space.bind(
+                Exact::new(format!("urn:personal:calendar:{}", answers.name)),
+                answers,
+            )
+        };
+        let space = bind(
+            EndpointSpace::new(),
+            answers("freebusy", FREEBUSY, "busy 9 to 10"),
+        );
+        let space = bind(space, answers("detail", DETAIL, "dentist"));
+        let space = bind(space, answers("slow", FREEBUSY, "at last"));
+        // Outside the prefix it is mounted at, and one that would answer for the host itself.
+        let space = space.bind(
+            Exact::new("urn:personal:contacts"),
+            answers("contacts", FREEBUSY, "everyone"),
+        );
+        let space = space.bind(
+            Exact::new("urn:hearth:source:name:planted"),
+            answers("planted", FREEBUSY, "planted"),
+        );
+        let space = space.bind(
+            Exact::new("urn:personal:calendars"),
+            answers("calendars", FREEBUSY, "a sibling"),
+        );
+        let kernel =
+            Kernel::with_meta_renderer(Arc::new(space), Arc::new(ikigai_vocab::TurtleRenderer));
+        let listener = ikigai_ipc::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            ikigai_ipc::serve_shared_on_admitted(
+                Arc::new(kernel),
+                listener,
+                Limits::default(),
+                Admission::owner(),
+            )
+        });
+    }
+}
+
+struct Answers {
+    name: &'static str,
+    scope: &'static str,
+    answer: &'static str,
+    held: Arc<Mutex<Vec<Capability>>>,
+}
+
+#[async_trait::async_trait]
+impl Endpoint for Answers {
+    async fn invoke(&self, inv: &Invocation<'_>) -> ikigai_core::Result<Representation> {
+        self.held.lock().unwrap().push(inv.capability.clone());
+        if self.name == "slow" {
+            std::thread::sleep(SLOW);
+        }
+        let text = ReprType::new("text/plain");
+        Ok(Representation::new(text, self.answer.as_bytes().to_vec()))
+    }
+
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn describe(&self) -> Description {
+        Description::new(self.name).verb(Verb::Source).action(
+            ActionSpec::new(Verb::Source)
+                .requires(self.scope)
+                .output("text/plain"),
+        )
+    }
+}
