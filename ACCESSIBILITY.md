@@ -55,6 +55,12 @@ What the host emits today, all of it plain text without color:
   put together in its context by another machine (`tests/context.rs`);
 - the sentence a caller reads when this host refuses a request or a source is not answering
   (`tests/serve.rs`);
+- what `serve` prints when it reads the declarations again: how many problems there are and that
+  the last good declarations are answered, each problem, that they are right again, and each
+  caller that waits for a restart: one whose grant grew, one that lost a scope or gained an
+  exclusion, one taken away and one added; the sentence `check` ends with when anything is wrong;
+  and the two lines of a source's status about whether its declarations are current
+  (`tests/reload.rs`, `tests/settle.rs`);
 - the lines `serve` prints while it runs when a peer or a connection fails. ikigai-resolve and
   ikigai-ipc write them, and no test here pins them.
 
@@ -99,6 +105,8 @@ No conformance claim. The terminal text has been checked by tests only. No page 
 | Pages operated from the keyboard alone | Blocked | no page exists yet |
 | Declaration and command-line sentences pinned by tests | Pass | `tests/declare.rs`; the parts the operating system or the TOML reader words are not pinned |
 | Start lines and request refusals pinned by tests | Pass | `tests/serve.rs`; the refusals in a context in `tests/context.rs` |
+| What `serve` says when it reads the declarations again, pinned by tests | Pass | `tests/reload.rs`, `tests/settle.rs` |
+| Nothing is said about a file cut short or gone for one read | Pass | `a_callers_file_gone_for_one_read_changes_nothing_and_says_nothing` and `a_file_cut_before_its_context_line_for_one_read_changes_nothing` in `tests/settle.rs` |
 | Each problem is one line that names the file, the key and the fix | Pass | `tests/declare.rs` |
 | Nothing in a declaration reaches the terminal as a control character | Pass | `nothing_a_file_holds_reaches_the_terminal_as_a_command` in `tests/declare.rs`; `src/text.rs` |
 | Nothing a peer refuses with reaches the terminal as a control character | Pass | `nothing_a_peer_says_reaches_the_terminal_as_a_command` in `tests/hostile.rs` |
@@ -140,6 +148,12 @@ changes.
 
 ### Change history
 
+- 2027-01-01: declarations read again while the host runs. The lines `serve` prints when a file
+  is wrong, fixed, or waits for a restart, the sentence `check` ends with, and the status's
+  `declarations current` and `declarations wrong since`, each pinned in `tests/reload.rs`. Second
+  round: the sentences for a grant that grew and for one that lost a scope or gained an exclusion,
+  pinned in `tests/reload.rs`; a read that two polls do not agree on says nothing, and the time
+  the files were first found wrong does not move, pinned in `tests/settle.rs`.
 - 2027-01-01: contexts, second round. The sentence a caller reads when a context sends a write to
   a name it may not change, pinned by `a_write_is_sent_on_as_a_read_is_under_the_callers_own_grant`.
 

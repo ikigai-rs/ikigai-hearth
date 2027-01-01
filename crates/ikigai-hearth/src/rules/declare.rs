@@ -28,7 +28,7 @@ const TAKEN: [(&str, &str); 3] = [
 ];
 
 /// Everything declared, with nothing wrong with it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Declared {
     /// The sources, by name.
     pub sources: BTreeMap<String, Source>,

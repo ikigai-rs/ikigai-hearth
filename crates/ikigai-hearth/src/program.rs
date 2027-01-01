@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ikigai_hearth::declare::{self, Declared, Homes};
 use ikigai_hearth::host::Host;
@@ -136,6 +137,10 @@ fn check(homes: &Homes) -> Result<(), Stop> {
             for problem in problems {
                 println!("{problem}");
             }
+            println!(
+                "A running ikigai-hearth keeps answering with the declarations it last read \
+                 without a problem, until these are fixed."
+            );
             Err(Stop::Told)
         }
     }
@@ -143,9 +148,8 @@ fn check(homes: &Homes) -> Result<(), Stop> {
 
 fn serve(homes: &Homes) -> Result<(), Stop> {
     let declared = declare::read(homes).map_err(|problems| Stop::Failed(problems.join("\n")))?;
-    let doors = Host::new(&declared)
-        .and_then(|host| host.open(homes))
-        .map_err(Stop::Failed)?;
+    let host = Host::new(&declared).map_err(Stop::Failed)?;
+    let doors = host.open(homes).map_err(Stop::Failed)?;
     eprintln!("ikigai-hearth {}", env!("CARGO_PKG_VERSION"));
     for door in doors.iter() {
         let sources = match door.source.is_empty() {
@@ -160,6 +164,9 @@ fn serve(homes: &Homes) -> Result<(), Stop> {
         );
     }
     eprintln!("Ready: {}.", tally(&declared));
+    host.watch(homes.clone(), Duration::from_secs(1), |said| {
+        eprintln!("{said}")
+    });
     Err(Stop::Failed(doors.serve()))
 }
 

@@ -1,7 +1,7 @@
 //! A host in a directory of its own, run by its binary, and a peer that says what it was asked.
 #![allow(dead_code)] // each test file uses its own part of this
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
@@ -117,10 +117,22 @@ impl Home {
             assert!(read > 0, "it stopped before it was ready: {banner}");
         }
         // What it says from here on is read too, or it would have nowhere to say it.
-        std::thread::spawn(move || lines.read_to_end(&mut Vec::new()));
+        let later = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&later);
+        std::thread::spawn(move || {
+            let mut line = Vec::new();
+            while lines
+                .read_until(b'\n', &mut line)
+                .is_ok_and(|read| read > 0)
+            {
+                kept.lock().unwrap().append(&mut line);
+            }
+        });
         Serving {
             child,
             banner: self.said(banner.as_bytes()),
+            later,
+            home: self.dir.path().to_str().unwrap().to_string(),
         }
     }
 }
@@ -129,9 +141,17 @@ impl Home {
 pub struct Serving {
     child: Child,
     pub banner: String,
+    later: Arc<Mutex<Vec<u8>>>,
+    home: String,
 }
 
 impl Serving {
+    /// What it printed after it was ready, with this directory's own path as `HOME`.
+    pub fn later(&self) -> String {
+        let text = String::from_utf8(self.later.lock().unwrap().clone()).unwrap();
+        text.replace(&self.home, "HOME")
+    }
+
     pub fn process(&self) -> u32 {
         self.child.id()
     }

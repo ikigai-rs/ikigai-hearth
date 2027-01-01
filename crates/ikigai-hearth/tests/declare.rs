@@ -17,6 +17,10 @@ fn good() -> Home {
     home
 }
 
+/// What `check` says last when anything is wrong.
+const KEPT: &str = "A running ikigai-hearth keeps answering with the declarations it last read \
+                    without a problem, until these are fixed.";
+
 /// What `check` says, after its first line, about a host that is good but for `change`.
 fn problems(change: impl FnOnce(&Home)) -> Vec<String> {
     let home = good();
@@ -27,7 +31,8 @@ fn problems(change: impl FnOnce(&Home)) -> Vec<String> {
     let said = home.said(&output.stdout);
     let mut lines = said.lines().map(str::to_string);
     let first = lines.next().unwrap();
-    let problems: Vec<String> = lines.collect();
+    let mut problems: Vec<String> = lines.collect();
+    assert_eq!(problems.pop().as_deref(), Some(KEPT), "{said}");
     let s = if problems.len() == 1 { "" } else { "s" };
     assert_eq!(
         first,

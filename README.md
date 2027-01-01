@@ -138,7 +138,8 @@ context = ["jaws", "date"]
   read scope is refused, in the same words as for a name that is not there: "is sent by the
   context … to a name you may not change, or one that is not there".
 - **Answers do not mix.** Each caller's contexts are its own, and nothing is kept: every answer is
-  made again for the caller that asks. Contexts are read when the host starts, like the rest.
+  made again for the caller that asks. Contexts are read again when their file changes, like the
+  rest.
 - **Across machines, the answer is put together here.** The host sends the name on and asks a
   `peer` for the plain name it was sent to. The peer is never told the context. A name under a
   prefix in `there` could only be put together by the machine that holds it, and no request can
@@ -153,8 +154,35 @@ context = ["jaws", "date"]
 a context that sends a name to itself.
 
 An unknown key, or anything else wrong, stops the host from starting, in a sentence that names the
-file, the key and the fix. Declarations are read when the host starts, so restart it after a
-change.
+file, the key and the fix.
+
+### A change while it runs
+
+`serve` reads the declarations again about once a second. A change takes effect when two reads
+in a row agree, so within about two seconds, for the next request, on connections already open
+too: a source, a context, or the sources and contexts of a caller. An editor that empties a file,
+writes it and renames it can leave a file cut short, or gone, for one read; that read changes
+nothing and prints nothing. When the names change, every answer the host kept from the old ones is
+dropped, through ikigai-core's `Swappable`.
+
+- **A file that is wrong changes nothing.** The host keeps answering with the last declarations
+  it read without a problem. `serve` prints each problem once, and again when they are fixed;
+  `check` prints them, and ends by saying a running host keeps the last good ones until then.
+  Every source's status says `declarations current: no`, and since when. It does not say which
+  file: that could be the file of a source the caller does not list.
+- **A caller's grant is fixed when its door opens.** A caller whose grant only grew, holding
+  every scope it held and more, none of them an exclusion, is answered under the grant its door
+  was opened with, from its new sources and contexts; the new scopes count after a restart. A
+  caller that lost a scope or gained an exclusion, or whose file was taken away, is answered
+  nothing, in the words of a name that is not there, until the host is restarted. A caller that
+  was added gets its door at the restart. `serve` says each of these when the change is read:
+
+  | Case | What `serve` prints |
+  |---|---|
+  | The grant grew | `hearth/caller/{name}.toml: its grant grew; the new scopes count after ikigai-hearth is restarted.` |
+  | A scope was taken away, or an exclusion added | `hearth/caller/{name}.toml: its grant lost a scope or gained an exclusion; it is answered nothing until ikigai-hearth is restarted.` |
+  | The file was taken away | `hearth/caller/{name}.toml: it was taken away; it is answered nothing until ikigai-hearth is restarted, which removes its door.` |
+  | A caller was added | `hearth/caller/{name}.toml: it gets its door when ikigai-hearth is restarted.` |
 
 ### Use it
 
@@ -195,7 +223,7 @@ Turtle with `as=text/turtle`. A caller can read them about itself and its own so
 | `urn:hearth:caller:name:{name}` | `urn:cap:hearth:read:caller` | the grant, the sources and the contexts |
 | `urn:hearth:context:name:{name}` | `urn:cap:hearth:read:context` | its public name, where it sends each name, and `there` |
 | `urn:hearth:route:prefix:{prefix}` | `urn:cap:hearth:read:route` | which source answers there |
-| `urn:hearth:status:source:{name}` | `urn:cap:hearth:read:status` | whether it answers now, and when it last did |
+| `urn:hearth:status:source:{name}` | `urn:cap:hearth:read:status` | whether it answers now, when it last did, and whether the declarations answered are the ones on disk |
 
 ### What a grant does not do
 

@@ -8,7 +8,8 @@
 //! peers, and ikigai-ipc serves the callers. What is written here is the part no module can hold:
 //!
 //! - [`declare`] reads the files a person writes and says what is wrong with them.
-//! - `host` gives each caller a kernel holding only its own sources, behind its own socket.
+//! - `host` gives each caller a kernel holding only its own sources, behind its own socket, and
+//!   reads the declarations again while it runs.
 //! - A caller's contexts send a name it asks for to another, under its own grant.
 //! - The five names under `urn:hearth:` that describe *this* host's declarations and routes.
 #![forbid(unsafe_code)]

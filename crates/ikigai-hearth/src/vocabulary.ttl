@@ -79,6 +79,16 @@ hearth:lastAnswered a rdf:Property ;
     rdfs:label "last answered" ;
     rdfs:comment "When the source last answered the host. Absent when it has not since the host started." .
 
+hearth:declarationsCurrent a rdf:Property ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "declarations current" ;
+    rdfs:comment "Whether the host answers with the declarations on disk. False while a file is wrong: the host then answers with the last declarations it read without a problem." .
+
+hearth:declarationsWrongSince a rdf:Property ;
+    rdfs:range xsd:dateTime ;
+    rdfs:label "declarations wrong since" ;
+    rdfs:comment "When the host first found a declaration file wrong, and kept the last good declarations. Absent while they are current." .
+
 hearth:context a rdf:Property ;
     rdfs:domain hearth:Caller ;
     rdfs:range hearth:Context ;
