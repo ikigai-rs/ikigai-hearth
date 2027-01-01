@@ -16,7 +16,8 @@ use ikigai_ipc::{HelloMode, IpcResolver};
 use ikigai_resolve::{CacheStatus, MountedRemote, Resolver, RunContext};
 use jiff::Timestamp;
 
-use crate::text::plain;
+use crate::rules::resource::Probe;
+use crate::rules::text::plain;
 
 /// How long a peer has to say hello before it counts as down: with the rest of a read, under the
 /// second a caller is promised.
@@ -302,4 +303,14 @@ impl Space for PeerSpace {
 /// A lock no panic elsewhere takes away: what each one holds is whole at every step.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Probe for Peer {
+    fn probe(&self) -> Result<(), String> {
+        Peer::probe(self)
+    }
+
+    fn last_answered(&self) -> Option<String> {
+        Peer::last_answered(self).map(|at| format!("{at:.0}"))
+    }
 }

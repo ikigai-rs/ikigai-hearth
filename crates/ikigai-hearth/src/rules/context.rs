@@ -15,7 +15,7 @@ use ikigai_core::{
     Resolution, Resolved, Result, Scope, Space, SpaceEntry, Verb,
 };
 
-use crate::declare::{follow, Caller, Context, DIRECTORY};
+use super::declare::{follow, Caller, Context, DIRECTORY};
 
 /// The names one caller's contexts change, each bound to what answers it.
 pub(crate) struct Contexts {

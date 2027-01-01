@@ -1,8 +1,9 @@
 //! The declarations: one TOML file for each source, each context and each caller, under `hearth/`
 //! in the config home.
 //!
-//! [`read`] answers every problem it finds, each as one sentence that names the file, the key and
-//! the fix. It opens files and changes none.
+//! [`parse`] answers every problem it finds, each as one sentence that names the file, the key and
+//! the fix. It opens nothing itself: a [`Shelf`] at the edge lists and reads the files, and says
+//! what is at a path. So the same rules hold in every build.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,8 @@ use std::path::{Path, PathBuf};
 use ikigai_core::Iri;
 use toml::{Table, Value};
 
-use crate::text::{either, plain};
+use super::text::{either, plain};
+use super::Build;
 
 /// The directory of declarations inside the config home.
 pub const DIRECTORY: &str = "hearth";
@@ -18,43 +20,12 @@ pub const DIRECTORY: &str = "hearth";
 /// The longest path a Unix socket can have here, without its closing NUL.
 pub const SOCKET_PATH_MAX: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
 
-/// The longest declaration that is read, in bytes. One of a few hundred is long already.
-const DECLARATION_MAX: u64 = 65_536;
-
 /// The prefixes a source may not take, with whose they are.
 const TAKEN: [(&str, &str); 3] = [
     (crate::OWN_PREFIX, "this host's own names"),
     ("urn:kernel", "the kernel's own names"),
     ("urn:stream", "the kernel's own names"),
 ];
-
-/// Where a host's files are.
-#[derive(Clone, Debug)]
-pub struct Homes {
-    /// The config home, which holds [`DIRECTORY`].
-    pub config: PathBuf,
-    /// The data home, which holds the callers' sockets.
-    pub data: PathBuf,
-    /// The user's home, which a leading `~` in a declaration stands for.
-    pub user: Option<PathBuf>,
-}
-
-impl Homes {
-    /// The directory the declarations are in.
-    pub fn declarations(&self) -> PathBuf {
-        self.config.join(DIRECTORY)
-    }
-
-    /// The directory the callers' sockets are in.
-    pub fn doors(&self) -> PathBuf {
-        self.data.join(DIRECTORY).join("caller")
-    }
-
-    /// One caller's socket.
-    pub fn door(&self, caller: &str) -> PathBuf {
-        self.doors().join(format!("{caller}.sock"))
-    }
-}
 
 /// Everything declared, with nothing wrong with it.
 #[derive(Clone, Debug, Default)]
@@ -157,14 +128,37 @@ pub struct Caller {
     pub context: Vec<String>,
 }
 
-/// Reads every declaration.
+/// Where the declarations are read from, and what is at a path, as the build's edge sees them.
+///
+/// Every path a declaration names is only looked at through this, so a build without direct file
+/// access still reads its declarations by the same rules.
+pub trait Shelf {
+    /// The names in a directory under the config home, such as `hearth/source`, unsorted, and a
+    /// problem for each that could not be listed. A directory that is not there holds nothing.
+    fn listing(&self, inside: &str) -> (Vec<String>, Vec<String>);
+    /// The text of the declaration at `at`, under the config home, or what is wrong with it.
+    fn declaration(&self, at: &str) -> Result<String, String>;
+    /// The path a declaration wrote, with a leading `~` made the user's home.
+    fn path(&self, written: &str) -> Result<PathBuf, String>;
+    /// That `at` is a directory, or why it is not, such as "does not exist".
+    fn directory(&self, at: &Path) -> Result<(), String>;
+    /// Whether `socket` is in this host's own directory of doors, by any way there.
+    fn is_own_door(&self, socket: &Path) -> bool;
+    /// Where one caller's socket would be.
+    fn door(&self, caller: &str) -> PathBuf;
+    /// That the callers' sockets are in a directory only its owner can enter.
+    fn doors_are_private(&self) -> Result<(), String>;
+}
+
+/// Reads every declaration on `shelf`, as `build` can serve it.
 ///
 /// # Errors
 ///
 /// Every problem, in a stable order, each as one sentence.
-pub fn read(homes: &Homes) -> Result<Declared, Vec<String>> {
+pub fn parse(shelf: &dyn Shelf, build: Build) -> Result<Declared, Vec<String>> {
     let mut reading = Reading {
-        homes,
+        shelf,
+        build,
         problems: Vec::new(),
     };
     let mut declared = Declared::default();
@@ -217,7 +211,8 @@ pub fn read(homes: &Homes) -> Result<Declared, Vec<String>> {
 }
 
 struct Reading<'a> {
-    homes: &'a Homes,
+    shelf: &'a dyn Shelf,
+    build: Build,
     problems: Vec<String>,
 }
 
@@ -252,26 +247,9 @@ impl Reading<'_> {
     /// The names in a directory of the config home, sorted, without the ones an editor or a file
     /// manager leaves behind. A directory that does not exist holds nothing.
     fn listing(&mut self, inside: &str) -> Vec<String> {
-        let entries = match std::fs::read_dir(self.homes.config.join(inside)) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-            Err(e) => {
-                self.say(
-                    inside,
-                    format_args!("it cannot be listed ({e}); let its owner read it."),
-                );
-                return Vec::new();
-            }
-        };
-        let mut names = Vec::new();
-        for entry in entries {
-            match entry {
-                Ok(entry) => names.push(entry.file_name().to_string_lossy().into_owned()),
-                Err(e) => self.say(
-                    inside,
-                    format_args!("it cannot be listed ({e}); try again."),
-                ),
-            }
+        let (mut names, problems) = self.shelf.listing(inside);
+        for problem in problems {
+            self.say(inside, problem);
         }
         names.retain(|name| !name.starts_with(['.', '#']) && !name.ends_with('~'));
         names.sort();
@@ -303,7 +281,7 @@ impl Reading<'_> {
                 );
                 continue;
             }
-            let text = match declaration(&self.homes.config.join(&inside).join(&entry)) {
+            let text = match self.shelf.declaration(&format!("{inside}/{entry}")) {
                 Ok(text) => text,
                 Err(problem) => {
                     self.say(&shown, problem);
@@ -337,6 +315,17 @@ impl Reading<'_> {
             .and_then(|prefix| self.prefix(file, "prefix", prefix));
         let copy = self.copy(file);
         let kind = match kind?.as_str() {
+            lacked @ ("file" | "peer") if !self.build.has_source(lacked) => {
+                self.say(
+                    &file.shown,
+                    format_args!(
+                        "`kind` is \"{lacked}\", which the {} build lacks; declare it on a \
+                         native host, and mount that host here.",
+                        self.build.word()
+                    ),
+                );
+                return None;
+            }
             "file" => {
                 self.known_keys(
                     file,
@@ -390,6 +379,17 @@ impl Reading<'_> {
         self.known_keys(file, "a caller", &["door", "grant", "source", "context"]);
         let door = self.text(file, "door", "door = \"socket\"");
         let door = door.filter(|door| match door.as_str() {
+            lacked @ "socket" if !self.build.has_door(lacked) => {
+                self.say(
+                    &file.shown,
+                    format_args!(
+                        "`door` is \"{lacked}\", which the {} build lacks; serve this caller \
+                         from a native host.",
+                        self.build.word()
+                    ),
+                );
+                false
+            }
             "socket" => self.door_fits(name, file),
             later @ ("mcp" | "quic" | "rest") => {
                 self.say(
@@ -785,8 +785,7 @@ impl Reading<'_> {
 
     fn path(&mut self, file: &File, key: &str, example: &str) -> Option<PathBuf> {
         let written = self.text(file, key, example)?;
-        let home = self.homes.user.as_deref();
-        match ikigai_resolve::expand_home(&written, home) {
+        match self.shelf.path(&written) {
             Ok(path) if path.is_absolute() => Some(path),
             Ok(_) => {
                 self.say(
@@ -807,11 +806,8 @@ impl Reading<'_> {
     }
 
     fn directory(&mut self, file: &File, at: PathBuf) -> Option<PathBuf> {
-        let why = match std::fs::metadata(&at) {
-            Ok(found) if found.is_dir() => return Some(at),
-            Ok(_) => "is not a directory".to_string(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "does not exist".to_string(),
-            Err(e) => format!("cannot be opened ({e})"),
+        let Err(why) = self.shelf.directory(&at) else {
+            return Some(at);
         };
         self.say(
             &file.shown,
@@ -825,7 +821,7 @@ impl Reading<'_> {
 
     fn peer_socket(&mut self, file: &File, at: PathBuf) -> Option<PathBuf> {
         let shown = at.to_string_lossy().into_owned();
-        if self.is_own_door(&at) {
+        if self.shelf.is_own_door(&at) {
             self.say(
                 &file.shown,
                 format_args!(
@@ -850,18 +846,9 @@ impl Reading<'_> {
         Some(at)
     }
 
-    /// Whether `socket` is in this host's own directory of doors, by any way there: a link, or
-    /// `..`.
-    fn is_own_door(&self, socket: &Path) -> bool {
-        let doors = self.homes.doors();
-        let real = |at: &Path| std::fs::canonicalize(at).ok();
-        socket.starts_with(&doors)
-            || real(&doors).is_some_and(|doors| socket.parent().and_then(real) == Some(doors))
-    }
-
     /// Whether the operating system can bind this caller's socket.
     fn door_fits(&mut self, name: &str, file: &File) -> bool {
-        let door = self.homes.door(name);
+        let door = self.shelf.door(name);
         let long = door.as_os_str().len();
         if long <= SOCKET_PATH_MAX {
             return true;
@@ -901,55 +888,9 @@ impl Reading<'_> {
 
     /// A socket directory others can enter would let them reach a door.
     fn doors_are_private(&mut self) {
-        let doors = self.homes.doors();
-        if let Err(problem) = check_private(&doors) {
+        if let Err(problem) = self.shelf.doors_are_private() {
             self.problems.push(problem);
         }
-    }
-}
-
-/// The text of a declaration, or what is wrong with the file. Its kind and length are looked at
-/// before it is opened: reading a pipe waits for a writer, and a very long file is no declaration.
-fn declaration(at: &Path) -> Result<String, String> {
-    let unread =
-        |e: std::io::Error| format!("it cannot be read ({e}); make it a text file you can read.");
-    let found = std::fs::metadata(at).map_err(unread)?;
-    if !found.is_file() {
-        return Err(
-            "it is not a file; put a text file of this name here, or take it away.".to_string(),
-        );
-    }
-    if found.len() > DECLARATION_MAX {
-        return Err(format!(
-            "it is longer than {DECLARATION_MAX} bytes, which no declaration needs; shorten it or \
-             take it away."
-        ));
-    }
-    std::fs::read_to_string(at).map_err(unread)
-}
-
-/// That `directory` is one only its owner can enter, or is not there yet.
-///
-/// # Errors
-///
-/// The sentence that says what to change.
-pub fn check_private(directory: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    let shown = directory.to_string_lossy();
-    let shown = plain(&shown);
-    match std::fs::metadata(directory) {
-        Ok(found) if !found.is_dir() => Err(format!(
-            "{shown}: the callers' sockets go in a directory of this name; move the file away."
-        )),
-        Ok(found) if found.permissions().mode() & 0o077 != 0 => Err(format!(
-            "{shown}: others on this machine can enter it, and the callers' sockets are in it; \
-             run chmod 700 on it."
-        )),
-        Ok(_) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!(
-            "{shown}: it cannot be opened ({e}); let its owner read it."
-        )),
     }
 }
 
@@ -968,4 +909,108 @@ fn is_name(name: &str) -> bool {
 fn overlap(a: &str, b: &str) -> bool {
     let holds = |a: &str, b: &str| b.strip_prefix(a).is_some_and(|rest| rest.starts_with(':'));
     a == b || holds(a, b) || holds(b, a)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+
+    use super::{parse, Shelf};
+    use crate::rules::Build;
+
+    /// Declarations held in memory, as a build with no direct file access reads them.
+    struct Held(BTreeMap<&'static str, &'static str>);
+
+    impl Shelf for Held {
+        fn listing(&self, inside: &str) -> (Vec<String>, Vec<String>) {
+            let names = self.0.keys().filter_map(|at| {
+                let (directory, name) = at.rsplit_once('/')?;
+                let top = at
+                    .split_once('/')
+                    .map(|(top, rest)| (top, rest.split('/').next()));
+                match (directory == inside, inside == super::DIRECTORY, top) {
+                    (true, _, _) => Some(name.to_string()),
+                    (_, true, Some((_, Some(kind)))) => Some(kind.to_string()),
+                    _ => None,
+                }
+            });
+            let mut names: Vec<String> = names.collect();
+            names.dedup();
+            (names, Vec::new())
+        }
+
+        fn declaration(&self, at: &str) -> Result<String, String> {
+            self.0
+                .get(at)
+                .map(|text| text.to_string())
+                .ok_or_else(|| "gone".to_string())
+        }
+
+        fn path(&self, written: &str) -> Result<PathBuf, String> {
+            Ok(PathBuf::from(written))
+        }
+
+        fn directory(&self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn is_own_door(&self, _: &Path) -> bool {
+            false
+        }
+
+        fn door(&self, caller: &str) -> PathBuf {
+            PathBuf::from(format!("/d/{caller}.sock"))
+        }
+
+        fn doors_are_private(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn held(source_kind: &'static str) -> Held {
+        let source = match source_kind {
+            "file" => "kind = \"file\"\nprefix = \"urn:notes\"\ndirectory = \"/n\"\n",
+            _ => "kind = \"peer\"\nprefix = \"urn:notes\"\nsocket = \"/p.sock\"\n",
+        };
+        Held(BTreeMap::from([
+            ("hearth/source/notes.toml", source),
+            (
+                "hearth/caller/planner.toml",
+                "door = \"socket\"\ngrant = [\"urn:cap:fs:read:.\"]\nsource = [\"notes\"]\n",
+            ),
+        ]))
+    }
+
+    #[test]
+    fn a_native_build_reads_the_same_declarations_from_memory() {
+        for kind in ["file", "peer"] {
+            let declared = parse(&held(kind), Build::Native).expect("the declarations are good");
+            assert_eq!(declared.sources["notes"].kind.word(), kind);
+            assert_eq!(declared.callers["planner"].source, ["notes"]);
+        }
+    }
+
+    #[test]
+    fn a_source_or_door_the_build_lacks_is_refused_by_naming_the_build() {
+        for build in [Build::Wasi, Build::Browser] {
+            for kind in ["file", "peer"] {
+                let problems = parse(&held(kind), build).expect_err("the build lacks them");
+                let word = build.word();
+                assert_eq!(
+                    problems,
+                    [
+                        format!(
+                            "hearth/source/notes.toml: `kind` is \"{kind}\", which the {word} \
+                             build lacks; declare it on a native host, and mount that host here."
+                        ),
+                        format!(
+                            "hearth/caller/planner.toml: `door` is \"socket\", which the {word} \
+                             build lacks; serve this caller from a native host."
+                        ),
+                    ]
+                );
+            }
+        }
+    }
 }

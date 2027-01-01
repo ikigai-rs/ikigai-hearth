@@ -16,9 +16,8 @@ use ikigai_core::{
 use oxrdf::{Literal, NamedNode, Triple};
 use oxttl::TurtleSerializer;
 
-use crate::declare::{Caller, Context, Kind, Source};
-use crate::peer::Peer;
-use crate::text::plain;
+use super::declare::{Caller, Context, Kind, Source};
+use super::text::plain;
 use crate::{caller_iri, context_iri, route_iri, source_iri, status_iri};
 
 /// This host's terms, defined in `src/vocabulary.ttl`.
@@ -80,10 +79,9 @@ pub(crate) fn bind_source(
     space: EndpointSpace,
     name: &str,
     source: &Source,
-    peer: Option<&Arc<Peer>>,
+    probe: Option<Arc<dyn Probe>>,
 ) -> EndpointSpace {
     let (declared, routed) = (source.clone(), source.clone());
-    let (kind, peer) = (source.kind.clone(), peer.cloned());
     let (this, route, status) = (name.to_string(), name.to_string(), name.to_string());
     space
         .bind(
@@ -104,7 +102,7 @@ pub(crate) fn bind_source(
             Exact::new(status_iri(name)),
             Record {
                 about: &STATUS,
-                facts: Box::new(move || status_facts(&status, &kind, peer.as_deref())),
+                facts: Box::new(move || status_facts(&status, probe.as_deref())),
             },
         )
 }
@@ -199,15 +197,18 @@ fn caller_facts(name: &str, caller: &Caller) -> Vec<Fact> {
     facts
 }
 
-fn status_facts(name: &str, kind: &Kind, peer: Option<&Peer>) -> Vec<Fact> {
-    let (answer, last) = match (kind, peer) {
-        (Kind::Peer { .. }, Some(peer)) => (peer.probe(), peer.last_answered()),
-        (Kind::Peer { .. }, None) => (Err("it is not mounted".to_string()), None),
-        (Kind::File { directory }, _) => {
-            let answer = std::fs::read_dir(directory).map(drop);
-            let last = answer.is_ok().then(jiff::Timestamp::now);
-            (answer.map_err(|e| e.to_string()), last)
-        }
+/// Whether a source answers, as the edge that reaches it finds out.
+pub(crate) trait Probe: Send + Sync {
+    /// Whether it answers now, or why not.
+    fn probe(&self) -> std::result::Result<(), String>;
+    /// When it last answered, as an XSD date and time to the second.
+    fn last_answered(&self) -> Option<String>;
+}
+
+fn status_facts(name: &str, probe: Option<&dyn Probe>) -> Vec<Fact> {
+    let (answer, last) = match probe {
+        Some(probe) => (probe.probe(), probe.last_answered()),
+        None => (Err("it is not mounted".to_string()), None),
     };
     let mut facts = vec![
         own("source", "source", Told::Name(source_iri(name))),
@@ -218,7 +219,6 @@ fn status_facts(name: &str, kind: &Kind, peer: Option<&Peer>) -> Vec<Fact> {
             .err()
             .map(|why| own("reason", "reason", Told::Text(why))),
     );
-    let last = last.map(|at| format!("{at:.0}"));
     facts.extend(last.map(|at| own("last answered", "lastAnswered", Told::Time(at))));
     facts
 }

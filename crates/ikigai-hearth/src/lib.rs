@@ -8,18 +8,31 @@
 //! peers, and ikigai-ipc serves the callers. What is written here is the part no module can hold:
 //!
 //! - [`declare`] reads the files a person writes and says what is wrong with them.
-//! - [`host`] gives each caller a kernel holding only its own sources, behind its own socket.
+//! - `host` gives each caller a kernel holding only its own sources, behind its own socket.
 //! - A caller's contexts send a name it asks for to another, under its own grant.
 //! - The five names under `urn:hearth:` that describe *this* host's declarations and routes.
 #![forbid(unsafe_code)]
 
-mod context;
-pub mod declare;
-mod file;
-pub mod host;
-mod peer;
-mod resource;
-mod text;
+// The line the design draws: one set of rules in every build, and the edge that differs.
+#[cfg(unix)]
+mod edge;
+// What only the native edge uses so far is unused in a WebAssembly build, until its edge lands.
+#[cfg_attr(not(unix), allow(dead_code))]
+mod rules;
+
+pub use rules::Build;
+
+#[cfg(unix)]
+pub use edge::host;
+
+/// The declarations: one TOML file for each source, each context and each caller, under `hearth/`
+/// in the config home. The rules are in every build; reading them from files is at the edge.
+pub mod declare {
+    pub use crate::rules::declare::*;
+
+    #[cfg(unix)]
+    pub use crate::edge::read::{check_private, read, Homes};
+}
 
 /// The names this host answers itself. Sealed: no source and no peer can answer under it.
 pub const OWN_PREFIX: &str = "urn:hearth";

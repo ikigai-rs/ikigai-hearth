@@ -120,3 +120,21 @@ impl Endpoint for ReadOnly {
         ours
     }
 }
+
+/// Whether a file source's directory can be listed now.
+pub(crate) struct Probed(pub(crate) PathBuf);
+
+impl crate::rules::resource::Probe for Probed {
+    fn probe(&self) -> std::result::Result<(), String> {
+        std::fs::read_dir(&self.0)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// A directory that answers now answered now.
+    fn last_answered(&self) -> Option<String> {
+        self.probe()
+            .is_ok()
+            .then(|| format!("{:.0}", jiff::Timestamp::now()))
+    }
+}

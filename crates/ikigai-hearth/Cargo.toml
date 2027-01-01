@@ -24,6 +24,15 @@ rest = []
 async-trait = "0.1"
 # The config home and data home every ikigai host uses, the kernel, and its capabilities.
 ikigai-core = "0.5.19"
+# The Turtle face, escaped by a serializer rather than by hand.
+oxrdf = "0.3.5"
+oxttl = "0.2.5"
+# Reads the declarations.
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+# The edge of a native build: each needs direct file access or a Unix socket. Gated on `unix`, what
+# they need, and not on `target_family = "wasm"`: WASI is a wasm family too, and has files.
+[target.'cfg(unix)'.dependencies]
 # The file source: a jailed directory with a capability per path.
 ikigai-fs = "0.7.1"
 # The caller doors, and the connection to a peer.
@@ -34,11 +43,11 @@ ikigai-resolve = "0.8.3"
 ikigai-vocab = "0.5.19"
 # When a source last answered, as an XSD date and time.
 jiff = { version = "0.2.18", default-features = false, features = ["std"] }
-# The Turtle face, escaped by a serializer rather than by hand.
-oxrdf = "0.3.5"
-oxttl = "0.2.5"
-# Reads the declarations.
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+# A page has no system to ask for random bytes; oxrdf's blank nodes ask the page's crypto instead.
+# Only `target_os = "unknown"`: WASI has its own source of them, and `wasm_js` is wrong there.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 futures = { version = "0.3", default-features = false, features = ["executor", "std"] }
