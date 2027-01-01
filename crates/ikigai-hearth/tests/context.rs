@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Calendar, Client, Home, FREEBUSY};
+use common::{Calendar, Client, Home, Words, FREEBUSY, W_READ, W_WRITE};
 use ikigai_core::{Error, Verb};
 
 const READ_ALL: &str = "urn:cap:fs:read:.";
@@ -121,6 +121,7 @@ fn a_context_never_adds_access() {
          [send]\n\
          \"urn:skills:public/there.md\" = \"urn:skills:secret/b.md\"\n\
          \"urn:skills:public/gone.md\" = \"urn:skills:secret/none.md\"\n\
+         \"urn:skills:public/missing.md\" = \"urn:skills:public/none.md\"\n\
          \"urn:skills:public/elsewhere.md\" = \"urn:other:c.md\"\n\
          \"urn:skills:public/nowhere.md\" = \"urn:nobody:d.md\"\n",
     );
@@ -133,10 +134,14 @@ fn a_context_never_adds_access() {
     // Without the context the name it leads to is refused, and the context changes nothing.
     let direct = agent.read("urn:skills:secret/b.md");
     assert!(matches!(direct, Err(Error::Denied(_))), "{direct:?}");
-    // One it may not read, one that is not there, one in a source it does not list and one in no
-    // source: all four are refused in the same words.
+    // Without the context, one it may read that is not there is missing, not refused.
+    let direct = agent.read("urn:skills:public/none.md");
+    assert!(matches!(direct, Err(Error::NotFound(_))), "{direct:?}");
+    // One it may not read that is there, one it may not read that is not there, one it may read
+    // that is not there, one in a source it does not list and one in no source: all five are
+    // refused in the same words.
     let said = |name: &str| not_found(agent.read(&format!("urn:skills:public/{name}.md")));
-    for name in ["there", "gone", "elsewhere", "nowhere"] {
+    for name in ["there", "gone", "missing", "elsewhere", "nowhere"] {
         assert_eq!(
             said(name),
             format!(
@@ -229,6 +234,7 @@ fn a_caller_reads_which_contexts_it_is_in() {
         &["date", "jaws"],
     );
     home.grant_in("other", &[], &[], &["date"]);
+    home.grant_in("callers", &["urn:cap:hearth:read:caller"], &[], &["date"]);
     let _running = home.serve();
     let tester = Client::at(&home.door("tester"));
 
@@ -277,4 +283,178 @@ fn a_caller_reads_which_contexts_it_is_in() {
     assert!(matches!(refused, Err(Error::Denied(_))), "{refused:?}");
     let missing = other.read("urn:hearth:context:name:jaws");
     assert!(matches!(missing, Err(Error::Unresolved(_))), "{missing:?}");
+    // Another of the host's scopes is not the one it takes.
+    let callers = Client::at(&home.door("callers"));
+    assert!(callers.read("urn:hearth:caller:name:callers").is_ok());
+    let refused = callers.read("urn:hearth:context:name:date");
+    assert!(matches!(refused, Err(Error::Denied(_))), "{refused:?}");
+}
+
+fn there_refusal(name: &str, context: &str) -> String {
+    format!(
+        "`{name}` is put together in the context {context} by the machine that holds it, and no \
+         request carries a context yet, so it is refused rather than answered without one; take \
+         its prefix out of `there` in hearth/context/{context}.toml to have it answered here"
+    )
+}
+
+fn denied_there(answer: Result<String, Error>, name: &str, context: &str) {
+    let Err(Error::Denied(why)) = &answer else {
+        panic!("{name}: {answer:?}");
+    };
+    assert_eq!(why.to_string(), there_refusal(name, context));
+}
+
+#[test]
+fn a_there_prefix_ends_where_a_name_goes_on() {
+    let home = Home::new();
+    let words = Words::default();
+    words.serve(
+        &home.at("w.sock"),
+        &[
+            "remote",
+            "remote/x.md",
+            "remote?a",
+            "remote#a",
+            "remoteness",
+            "later",
+        ],
+    );
+    home.peer("w", "urn:w", &home.at("w.sock"));
+    home.files("skills", "urn:skills", "skills");
+    home.write("skills/remote/x.md", "x");
+    home.write("skills/remoteness.md", "a sibling");
+    home.write("skills/later.md", "later");
+    home.context(
+        "far",
+        "name = \"urn:iki:context:far\"\n\
+         there = [\"urn:w:remote\", \"urn:skills:remote\"]\n\
+         [send]\n\
+         \"urn:w:later\" = \"urn:w:remote/x.md\"\n\
+         \"urn:skills:later.md\" = \"urn:skills:remote/x.md\"\n",
+    );
+    home.grant_in("agent", &[W_READ, READ_ALL], &["w", "skills"], &["far"]);
+    let _running = home.serve();
+    let agent = Client::at(&home.door("agent"));
+
+    // A name that goes on with a slash, a `?` or a `#` is held there, asked for or sent to.
+    for name in [
+        "urn:w:remote",
+        "urn:w:remote/x.md",
+        "urn:w:remote?a",
+        "urn:w:remote#a",
+        "urn:skills:remote/x.md",
+    ] {
+        denied_there(agent.read(name), name, "far");
+    }
+    denied_there(agent.read("urn:w:later"), "urn:w:later", "far");
+    denied_there(
+        agent.read("urn:skills:later.md"),
+        "urn:skills:later.md",
+        "far",
+    );
+    // A sibling is not held.
+    assert_eq!(agent.read("urn:w:remoteness").unwrap(), "remoteness");
+    assert_eq!(agent.read("urn:skills:remoteness.md").unwrap(), "a sibling");
+    // The peer was asked for the sibling and nothing else.
+    let asked = words.asked.lock().unwrap().clone();
+    assert_eq!(asked, ["Source urn:w:remoteness"]);
+}
+
+#[test]
+fn a_name_passed_as_an_argument_is_in_the_context_too() {
+    let home = Home::new();
+    let words = Words::default();
+    words.serve(&home.at("w.sock"), &["orig", "real", "far"]);
+    home.peer("w", "urn:w", &home.at("w.sock"));
+    let other = Words::default();
+    other.serve_under(&home.at("v.sock"), "urn:v", &[]);
+    home.source(
+        "v",
+        &format!(
+            "kind = \"peer\"\nprefix = \"urn:v\"\nsocket = {:?}\n",
+            home.at("v.sock")
+        ),
+    );
+    home.context(
+        "c",
+        "name = \"urn:iki:context:c\"\n\
+         there = [\"urn:w:far\"]\n\
+         [send]\n\"urn:w:orig\" = \"urn:w:real\"\n",
+    );
+    home.grant_in("agent", &[W_READ], &["w", "v"], &["c"]);
+    let _running = home.serve();
+    let agent = Client::at(&home.door("agent"));
+
+    assert_eq!(agent.read("urn:w:orig").unwrap(), "real");
+    // In the same source as the name it is passed to.
+    assert_eq!(
+        agent.read_with("urn:w:echo", "in", "urn:w:orig").unwrap(),
+        "real"
+    );
+    // In another source.
+    let answer = agent.read_with("urn:v:echo", "in", "urn:w:orig");
+    assert_eq!(answer.unwrap(), "real");
+    // A name under `there` is refused as an argument too, and never asked of the peer.
+    for target in ["urn:w:echo", "urn:v:echo"] {
+        let answer = agent.read_with(target, "in", "urn:w:far");
+        assert!(answer.is_err(), "{target}: {answer:?}");
+        let said = format!("{answer:?}");
+        assert!(
+            said.contains("urn:iki:context:c") || said.contains("context c"),
+            "{said}"
+        );
+    }
+    let asked = words.asked.lock().unwrap().clone();
+    assert!(
+        !asked
+            .iter()
+            .any(|a| a.ends_with("urn:w:orig") || a.ends_with("urn:w:far")),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_write_is_sent_on_as_a_read_is_under_the_callers_own_grant() {
+    let home = Home::new();
+    let words = Words::default();
+    words.serve(&home.at("w.sock"), &["orig", "real"]);
+    home.peer("w", "urn:w", &home.at("w.sock"));
+    home.context(
+        "c",
+        "name = \"urn:iki:context:c\"\n\
+         [send]\n\
+         \"urn:w:orig\" = \"urn:w:real\"\n\
+         \"urn:w:other\" = \"urn:w:none\"\n",
+    );
+    home.grant_in("writer", &[W_READ, W_WRITE], &["w"], &["c"]);
+    home.grant_in("reader", &[W_READ], &["w"], &["c"]);
+    let _running = home.serve();
+
+    let writer = Client::at(&home.door("writer"));
+    let wrote = writer.issue(ikigai_core::Verb::Sink, "urn:w:orig", &[("content", "new")]);
+    assert_eq!(wrote.unwrap(), "kept");
+    // It is written where it is read from, never at the plain name.
+    let written = words.written.lock().unwrap().clone();
+    assert_eq!(written, [("urn:w:real".to_string(), "new".to_string())]);
+
+    // A caller with only the read scope reads it and may not write it, and the refusal says
+    // the same as for a name that is not there.
+    let reader = Client::at(&home.door("reader"));
+    assert_eq!(reader.read("urn:w:orig").unwrap(), "real");
+    let refused =
+        not_found(reader.issue(ikigai_core::Verb::Sink, "urn:w:orig", &[("content", "x")]));
+    assert_eq!(
+        refused,
+        "`urn:w:orig` is sent by the context c to a name you may not change, or one that is not \
+         there"
+    );
+    let missing =
+        not_found(writer.issue(ikigai_core::Verb::Sink, "urn:w:other", &[("content", "x")]));
+    assert_eq!(
+        missing,
+        "`urn:w:other` is sent by the context c to a name you may not change, or one that is not \
+         there"
+    );
+    assert_eq!(words.written.lock().unwrap().len(), 1);
 }

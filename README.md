@@ -123,7 +123,7 @@ context = ["jaws", "date"]
 |---|---|---|
 | `name` | yes | its public name, a URN; no two contexts share one |
 | `send` | no | a table: each name it changes, and the whole name it sends it to |
-| `there` | no | prefixes whose names only the machine that holds them could put together in this context |
+| `there` | no | prefixes whose names only the machine that holds them could put together in this context; a `:`, `/`, `?` or `#` ends a prefix, so `urn:skills:remote` holds `urn:skills:remote/x.md` and not `urn:skills:remoteness` |
 
 - **The last context listed is asked first**, and the first one that sends a name sends it. The new
   name is asked of every context again, until none changes it. So a date, listed last, sends
@@ -131,14 +131,23 @@ context = ["jaws", "date"]
   `urn:skills:2026/jaws/reader.md`. Sends that lead back to a name are refused by `check`.
 - **A context never adds access.** The name it sends to is read with the caller's own grant, from
   the sources the caller lists. A name it may not read, and one that is not there, are refused in
-  the same words, so a context never tells a caller that a name exists.
+  the same words, so a context never tells a caller that a name exists. A name passed as an
+  argument is in the caller's contexts too.
+- **A write goes where a read goes.** A context sends a write on as it does a read, under the
+  caller's own grant, so a caller never reads one name and writes another. A caller with only the
+  read scope is refused, in the same words as for a name that is not there: "is sent by the
+  context … to a name you may not change, or one that is not there".
 - **Answers do not mix.** Each caller's contexts are its own, and nothing is kept: every answer is
   made again for the caller that asks. Contexts are read when the host starts, like the rest.
 - **Across machines, the answer is put together here.** The host sends the name on and asks a
   `peer` for the plain name it was sent to. The peer is never told the context. A name under a
   prefix in `there` could only be put together by the machine that holds it, and no request can
-  carry a context yet, so it is refused, and the refusal says so. It is never answered as if there
-  were no context.
+  carry a context yet, so it is refused, and the refusal says so. A name in both `send` and
+  `there` is sent, and the name it is sent to is then refused if it is under `there`.
+- **What a peer builds itself is made without the context.** If a peer answers a name with a page
+  it puts together from other names, and one of those is a name a context changes, this host
+  cannot see that: the peer reads the plain name, and the page comes back made without the
+  context. Put the page's name under `there` to have it refused instead.
 
 `check` also reports a context no caller is in, a context a caller lists that nobody declared, and
 a context that sends a name to itself.

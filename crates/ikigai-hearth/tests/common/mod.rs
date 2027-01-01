@@ -270,3 +270,109 @@ impl Endpoint for Answers {
         )
     }
 }
+
+pub const W_READ: &str = "urn:cap:w:read";
+pub const W_WRITE: &str = "urn:cap:w:write";
+
+/// A peer of words under `urn:w:`: each reads as its own last part, `urn:w:echo` answers its
+/// argument `in`, and a write is kept. It says what it was asked, with which verb.
+#[derive(Clone, Default)]
+pub struct Words {
+    pub asked: Arc<Mutex<Vec<String>>>,
+    pub written: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl Words {
+    /// Serves `names`, each under `urn:w:`, and `urn:w:echo`.
+    pub fn serve(&self, socket: &Path, names: &[&str]) {
+        self.serve_under(socket, "urn:w", names);
+    }
+
+    /// Serves `names`, each under `prefix`, and `{prefix}:echo`.
+    pub fn serve_under(&self, socket: &Path, prefix: &str, names: &[&str]) {
+        let mut space = EndpointSpace::new();
+        for name in names.iter().chain(["echo"].iter()) {
+            space = space.bind(
+                Exact::new(format!("{prefix}:{name}")),
+                Word {
+                    word: name.to_string(),
+                    words: self.clone(),
+                },
+            );
+        }
+        let kernel =
+            Kernel::with_meta_renderer(Arc::new(space), Arc::new(ikigai_vocab::TurtleRenderer));
+        let listener = ikigai_ipc::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            ikigai_ipc::serve_shared_on_admitted(
+                Arc::new(kernel),
+                listener,
+                Limits::default(),
+                Admission::owner(),
+            )
+        });
+    }
+}
+
+struct Word {
+    word: String,
+    words: Words,
+}
+
+#[async_trait::async_trait]
+impl Endpoint for Word {
+    async fn invoke(&self, inv: &Invocation<'_>) -> ikigai_core::Result<Representation> {
+        let target = inv.request.target.as_str().to_string();
+        let verb = inv.request.verb;
+        self.words
+            .asked
+            .lock()
+            .unwrap()
+            .push(format!("{verb:?} {target}"));
+        let text = ReprType::new("text/plain");
+        let answer = match verb {
+            Verb::Sink => {
+                let content = inv.inline_str("content").unwrap_or_default().to_string();
+                self.words.written.lock().unwrap().push((target, content));
+                "kept".to_string()
+            }
+            _ if self.word == "echo" => inv.inline_str("in")?.to_string(),
+            _ => self.word.clone(),
+        };
+        Ok(Representation::new(text, answer.into_bytes()))
+    }
+
+    fn name(&self) -> &str {
+        &self.word
+    }
+
+    fn describe(&self) -> Description {
+        let read = ActionSpec::new(Verb::Source)
+            .requires(W_READ)
+            .output("text/plain");
+        let read = match self.word.as_str() {
+            "echo" => read.input(ikigai_core::ArgSpec::new("in")),
+            _ => read,
+        };
+        Description::new(self.word.as_str())
+            .verb(Verb::Source)
+            .verb(Verb::Sink)
+            .action(read)
+            .action(
+                ActionSpec::new(Verb::Sink)
+                    .requires(W_WRITE)
+                    .input(ikigai_core::ArgSpec::new("content"))
+                    .output("text/plain"),
+            )
+    }
+}
+
+impl Client {
+    /// `name` with the argument `key` a reference to the name `to`.
+    pub fn read_with(&self, name: &str, key: &str, to: &str) -> Result<String, Error> {
+        let request = Request::new(Verb::Source, Iri::parse(name).unwrap())
+            .with_arg(key, ArgRef::Reference(Iri::parse(to).unwrap()));
+        let (answer, _) = self.0.issue_as(request, &Capability::root())?;
+        Ok(String::from_utf8(answer.bytes).unwrap())
+    }
+}

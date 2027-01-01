@@ -448,6 +448,18 @@ fn a_context_is_refused_by_file_key_and_fix() {
         "hearth/context/jaws.toml: no caller is in this context; add \"jaws\" to `context` in a \
          caller, or take the file away."
     );
+    // A caller's file with another problem says nothing about which contexts it is in, and
+    // the context is not reported for it.
+    assert_eq!(
+        one(|home| {
+            home.context("jaws", "name = \"urn:iki:context:jaws\"\n");
+            home.caller(
+                "planner",
+                "door = \"mcp\"\ngrant = []\nsource = [\"notes\"]\ncontext = [\"jaws\"]\n",
+            );
+        }),
+        "hearth/caller/planner.toml: `door` is \"mcp\", which is not built yet; use \"socket\"."
+    );
     assert_eq!(
         one(|home| home.grant_in("planner", &[], &["notes"], &["jaws"])),
         "hearth/caller/planner.toml: `context` lists \"jaws\", which nobody declared; add \

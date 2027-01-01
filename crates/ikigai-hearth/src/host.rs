@@ -106,7 +106,7 @@ fn kernel(
     peers: &BTreeMap<&str, Arc<Peer>>,
 ) -> Result<Kernel, String> {
     let sources: &BTreeMap<String, Source> = &declared.sources;
-    let contexts = Contexts::new(caller, &declared.contexts)?;
+    let contexts: Arc<dyn Space> = Arc::new(Contexts::new(caller, &declared.contexts)?);
     let mut own = resource::bind_caller(EndpointSpace::new(), name, caller);
     for name in &caller.context {
         let context: Option<&Context> = declared.contexts.get(name);
@@ -132,12 +132,15 @@ fn kernel(
             )),
             (Kind::Peer { .. }, None) => return Err(format!("the peer {name} is not mounted")),
         };
-        // A level of its own, so that a source is never the one that answers a sealed name.
+        // A level of its own, so that a source is never the one that answers a sealed name. The
+        // contexts stand in front of the source inside it too: a name the source's endpoint
+        // reads, such as an argument, is resolved from inside the level and would miss them.
+        let inside: Arc<dyn Space> = Arc::new(Fallback::new(vec![Arc::clone(&contexts), answers]));
         let level = Iri::parse(source_iri(name)).map_err(|e| e.to_string())?;
-        spaces.push(Arc::new(Level::new(level, answers)));
+        spaces.push(Arc::new(Level::new(level, inside)));
     }
     // A name a context changes is sent on before any source is asked for it.
-    spaces.insert(0, Arc::new(contexts));
+    spaces.insert(0, contexts);
     spaces.insert(0, Arc::new(own));
     let root: Arc<dyn Space> = Arc::new(Fallback::new(spaces));
     Kernel::with_meta_renderer(root, Arc::new(ikigai_vocab::TurtleRenderer))

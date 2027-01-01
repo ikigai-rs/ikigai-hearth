@@ -186,15 +186,23 @@ pub fn read(homes: &Homes) -> Result<Declared, Vec<String>> {
     }
     reading.public_names_apart(&declared.contexts);
     let mut any_caller = false;
+    let mut every_caller_read = true;
     for (name, file) in reading.files("caller") {
         any_caller = true;
         let caller = file.and_then(|file| reading.caller(&name, &file, &named, &contexts));
-        if let Some(caller) = caller {
-            reading.no_loop(&name, &caller, &declared.contexts);
-            declared.callers.insert(name, caller);
+        match caller {
+            Some(caller) => {
+                reading.no_loop(&name, &caller, &declared.contexts);
+                declared.callers.insert(name, caller);
+            }
+            None => every_caller_read = false,
         }
     }
-    reading.every_context_listed(&contexts, &declared.callers);
+    // Which contexts a caller lists is not known while its file has a problem, and saying that
+    // nobody is in one then would be false advice.
+    if every_caller_read {
+        reading.every_context_listed(&contexts, &declared.callers);
+    }
     if !any_caller {
         reading.problems.push(format!(
             "{DIRECTORY}/caller: no caller is declared, so there is nobody to serve; add a file \

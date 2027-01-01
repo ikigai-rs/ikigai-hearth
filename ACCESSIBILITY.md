@@ -44,9 +44,9 @@ What the host emits today, all of it plain text without color:
   (`tests/serve.rs`, and `tests/context.rs` for a context and the contexts a caller is in);
 - the sentences that refuse a context's declaration, and the one that reports sends going round in
   a circle (`tests/declare.rs`);
-- the two sentences a caller reads when a context sends its name to one with no answer it may
-  read, or when a name could only be put together in its context by another machine
-  (`tests/context.rs`);
+- the three sentences a caller reads when a context sends its name to one with no answer it may
+  read, when it sends a write to a name the caller may not change, or when a name could only be
+  put together in its context by another machine (`tests/context.rs`);
 - the sentence a caller reads when this host refuses a request or a source is not answering
   (`tests/serve.rs`);
 - the lines `serve` prints while it runs when a peer or a connection fails. ikigai-resolve and
@@ -133,6 +133,9 @@ The maintainers of this repository own this file and review it whenever the outp
 changes.
 
 ### Change history
+
+- 2027-01-01: contexts, second round. The sentence a caller reads when a context sends a write to
+  a name it may not change, pinned by `a_write_is_sent_on_as_a_read_is_under_the_callers_own_grant`.
 
 - 2027-01-01: contexts. The sentences that refuse a context's declaration, the two a caller reads
   when a context refuses a name, and the lines of `urn:hearth:context:name:{name}` and the

@@ -78,11 +78,12 @@ impl Contexts {
     }
 }
 
-/// The context whose `there` holds `name`, if one does.
+/// The context whose `there` holds `name`, if one does. A `:`, `/`, `?` or `#` ends a prefix, so
+/// `urn:x:mine` holds `urn:x:mine/a` and `urn:x:mine:a`, and not `urn:x:mineral`.
 fn held_there<'a>(there: &'a [(String, String)], name: &str) -> Option<&'a str> {
     let holds = |prefix: &str| {
         name.strip_prefix(prefix)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/', '?', '#']))
     };
     there
         .iter()
@@ -125,24 +126,39 @@ struct Sent {
     context: String,
 }
 
+impl Sent {
+    /// The one sentence for a sent name the caller may not reach and one that is not there.
+    fn refused(&self, inv: &Invocation<'_>) -> String {
+        let target = &inv.request.target;
+        let context = &self.context;
+        match inv.request.verb {
+            Verb::Source | Verb::Exists | Verb::Meta => format!(
+                "`{target}` is sent by the context {context} to a name with no answer you may read"
+            ),
+            _ => format!(
+                "`{target}` is sent by the context {context} to a name you may not change, or \
+                 one that is not there"
+            ),
+        }
+    }
+}
+
 #[async_trait]
 impl Endpoint for Sent {
     async fn invoke(&self, inv: &Invocation<'_>) -> Result<Representation> {
         let mut request = inv.request.clone();
         request.target = self.to.clone();
-        // Under the caller's own capability, in the same run: a context adds no access.
+        // The same verb, a write too, under the caller's own capability and in the same run: a
+        // context adds no access, and a caller never reads one name and writes another.
         match inv.issue(request).await {
             Ok(mut answer) => {
                 // Kept for no other name and no other context.
                 answer.expiry = Expiry::Always;
                 Ok(answer)
             }
-            // A name the caller may not read, and one that is not there, are refused alike.
-            Err(Error::Denied(_) | Error::Unresolved(_) | Error::NotFound(_)) => {
-                Err(Error::NotFound(format!(
-                    "`{}` is sent by the context {} to a name with no answer you may read",
-                    inv.request.target, self.context
-                )))
+            // A name the caller may not reach, and one that is not there, are refused alike.
+            Err(Error::Denied(_) | Error::Unresolved(_) | Error::NotFound(_) | Error::Gone(_)) => {
+                Err(Error::NotFound(self.refused(inv)))
             }
             Err(other) => Err(other),
         }
@@ -157,12 +173,14 @@ impl Endpoint for Sent {
         Description::new("hearth-context-send")
             .title("A name a context sends to another")
             .summary(
-                "Answered as the name the caller's contexts send it to, under the caller's own \
-                 grant. A name with no answer the caller may read is refused alike, whether it \
-                 is there or not.",
+                "Answered as the name the caller's contexts send it to, a read or a write, under \
+                 the caller's own grant. A name the caller may not reach is refused alike, \
+                 whether it is there or not.",
             )
             .verb(Verb::Source)
             .verb(Verb::Exists)
+            .verb(Verb::Sink)
+            .verb(Verb::Delete)
             .verb(Verb::Meta)
     }
 }
@@ -200,5 +218,48 @@ impl Endpoint for There {
             )
             .verb(Verb::Source)
             .verb(Verb::Meta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ikigai_core::{Capability, EndpointSpace, Exact, Fallback, FnEndpoint, Kernel};
+
+    /// No source here answers `Gone` over a socket, so this one is put together by hand.
+    #[test]
+    fn a_name_that_is_gone_is_refused_as_one_that_is_not_there() {
+        let mut send = BTreeMap::new();
+        send.insert("urn:w:old".to_string(), "urn:w:gone".to_string());
+        send.insert("urn:w:other".to_string(), "urn:w:none".to_string());
+        let context = Context {
+            name: "urn:iki:context:c".to_string(),
+            send,
+            there: Vec::new(),
+        };
+        let declared = BTreeMap::from([("c".to_string(), context)]);
+        let caller = Caller {
+            grant: Vec::new(),
+            source: Vec::new(),
+            context: vec!["c".to_string()],
+        };
+        let contexts = Contexts::new(&caller, &declared).unwrap();
+        let gone = FnEndpoint::new("gone", |_| Err(Error::Gone("it was here once".into())));
+        let source = EndpointSpace::new().bind(Exact::new("urn:w:gone"), gone);
+        let root: Arc<dyn Space> = Arc::new(Fallback::new(vec![
+            Arc::new(contexts) as Arc<dyn Space>,
+            Arc::new(source),
+        ]));
+        let kernel = Kernel::new(root);
+        let ask = |name: &str| {
+            let request = Request::new(Verb::Source, Iri::parse(name).unwrap());
+            futures::executor::block_on(kernel.issue(request, &Capability::root()))
+        };
+        assert!(matches!(ask("urn:w:gone"), Err(Error::Gone(_))));
+        let said = |name: &str| match ask(name) {
+            Err(Error::NotFound(why)) => why.replace(name, "NAME"),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(said("urn:w:old"), said("urn:w:other"));
     }
 }

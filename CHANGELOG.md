@@ -14,7 +14,10 @@ that carries it.
   `there` is refused, saying why. `urn:hearth:context:name:{name}` says what a context does, and a
   caller's own resource says which contexts it is in. `check` reports a context no caller is in,
   one a caller lists that nobody declared, one that sends a name to itself, and sends that go round
-  in a circle.
+  in a circle; it says nothing about which contexts a caller is in while that caller's file has a
+  problem. A write is sent on as a read is, under the caller's own grant, and a caller that may not
+  make it is refused in the same words as for a name that is not there. A name passed as an
+  argument is in the caller's contexts too. A `/`, `?` or `#` ends a `there` prefix as `:` does.
 - Design: a grant for each source, `docs/design/grant.md`. A scope a caller holds is to apply to
   one source, written `grant.notes = ["urn:cap:fs:read:."]`; today every scope counts at every
   source a caller lists. It says how files of the first version are read or refused. Nothing is
