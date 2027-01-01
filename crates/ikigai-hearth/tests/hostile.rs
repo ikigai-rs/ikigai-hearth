@@ -131,7 +131,12 @@ fn check(home: &Home) -> String {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    home.said(&running.wait_with_output().unwrap().stdout)
+    let said = home.said(&running.wait_with_output().unwrap().stdout);
+    // What every failed check ends with, which these tests do not need to repeat.
+    let kept = "A running ikigai-hearth keeps answering with the declarations it last read \
+                without a problem, until these are fixed.\n";
+    let told = said.strip_suffix(kept).unwrap_or_else(|| panic!("{said}"));
+    told.to_string()
 }
 
 fn one_source() -> Home {

@@ -6,7 +6,7 @@
 //! caller's listing has every name it may ask about here.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ikigai_core::{
@@ -80,6 +80,7 @@ pub(crate) fn bind_source(
     name: &str,
     source: &Source,
     probe: Option<Arc<dyn Probe>>,
+    health: Health,
 ) -> EndpointSpace {
     let (declared, routed) = (source.clone(), source.clone());
     let (this, route, status) = (name.to_string(), name.to_string(), name.to_string());
@@ -102,7 +103,7 @@ pub(crate) fn bind_source(
             Exact::new(status_iri(name)),
             Record {
                 about: &STATUS,
-                facts: Box::new(move || status_facts(&status, probe.as_deref())),
+                facts: Box::new(move || status_facts(&status, probe.as_deref(), &health)),
             },
         )
 }
@@ -205,7 +206,34 @@ pub(crate) trait Probe: Send + Sync {
     fn last_answered(&self) -> Option<String>;
 }
 
-fn status_facts(name: &str, probe: Option<&dyn Probe>) -> Vec<Fact> {
+/// Whether the declarations being answered are the ones on disk. Shared by every caller's status,
+/// and changed when the declarations are read again.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Health(Arc<Mutex<Option<String>>>);
+
+impl Health {
+    /// The files on disk are wrong, since `since`, an XSD date and time to the second; the last
+    /// good declarations are answered. Only the first time is kept until they are right again.
+    pub(crate) fn wrong(&self, since: String) {
+        let mut wrong = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        wrong.get_or_insert(since);
+    }
+
+    /// The files on disk are what is answered.
+    pub(crate) fn right(&self) {
+        *self.0.lock().unwrap_or_else(|held| held.into_inner()) = None;
+    }
+
+    /// Since when the files on disk are wrong, if they are.
+    pub(crate) fn wrong_since(&self) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .clone()
+    }
+}
+
+fn status_facts(name: &str, probe: Option<&dyn Probe>, health: &Health) -> Vec<Fact> {
     let (answer, last) = match probe {
         Some(probe) => (probe.probe(), probe.last_answered()),
         None => (Err("it is not mounted".to_string()), None),
@@ -220,6 +248,21 @@ fn status_facts(name: &str, probe: Option<&dyn Probe>) -> Vec<Fact> {
             .map(|why| own("reason", "reason", Told::Text(why))),
     );
     facts.extend(last.map(|at| own("last answered", "lastAnswered", Told::Time(at))));
+    // Which file is wrong is not said: it can be the file of a source this caller does not list.
+    // `ikigai-hearth check` says it to the owner.
+    let wrong = health.wrong_since();
+    facts.push(own(
+        "declarations current",
+        "declarationsCurrent",
+        Told::Yes(wrong.is_none()),
+    ));
+    facts.extend(wrong.map(|at| {
+        own(
+            "declarations wrong since",
+            "declarationsWrongSince",
+            Told::Time(at),
+        )
+    }));
     facts
 }
 
@@ -274,7 +317,8 @@ const STATUS: About = About {
     class: "Status",
     title: "Whether a source answers",
     summary: "Asks the source now, and says whether it answered, why not, and when it last did \
-              since this host started.",
+              since this host started; and whether the declarations answered are the ones on \
+              disk, or the last good ones because a file is wrong.",
     scope: "urn:cap:hearth:read:status",
 };
 

@@ -5,6 +5,14 @@ that carries it.
 
 ## Unreleased
 
+- Declarations are read again while the host runs, about once a second. A change to a source, a
+  context, or a caller's sources and contexts takes effect for the next request, on a connection
+  already open too. A file that is wrong changes nothing: the last good declarations are answered,
+  `serve` prints each problem once and says when they are fixed, `check` ends by saying a running
+  host keeps the last good ones, and every source's status says `declarations current: no` and
+  `declarations wrong since` with the time, never which file. A caller's grant is fixed when its
+  door opens: a caller whose grant changed, or whose file was taken away, is answered nothing until
+  a restart, and a caller that was added gets its door then; `serve` says so.
 - The rules compile for WebAssembly. Declarations, callers, grants, contexts, routes and what the
   host says about them are in `src/rules`, which opens no file or socket and starts no thread, and
   builds for `wasm32-unknown-unknown` and `wasm32-wasip2`. Where declarations are read from, the

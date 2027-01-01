@@ -59,6 +59,11 @@ struct Seen {
 }
 
 impl Peer {
+    /// The socket it dials.
+    pub(crate) fn socket(&self) -> &std::path::Path {
+        &self.socket
+    }
+
     pub(crate) fn new(source: &str, socket: PathBuf) -> Peer {
         Peer {
             source: source.to_string(),

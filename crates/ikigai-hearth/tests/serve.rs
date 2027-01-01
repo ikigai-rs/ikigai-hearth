@@ -304,7 +304,9 @@ fn what_the_host_says_about_itself_is_text_and_a_graph() {
     let status = text("urn:hearth:status:source:notes");
     let (said, at) = status.split_once("last answered: ").unwrap();
     assert_eq!(said, "source: urn:hearth:source:name:notes\nanswers: yes\n");
-    assert!(at.trim_end().parse::<jiff::Timestamp>().is_ok(), "{at}");
+    let (at, current) = at.split_once('\n').unwrap();
+    assert!(at.parse::<jiff::Timestamp>().is_ok(), "{at}");
+    assert_eq!(current, "declarations current: yes\n");
 
     let graph = turtle("urn:hearth:source:name:notes");
     assert_eq!(
@@ -370,7 +372,7 @@ fn only_the_owner_can_enter_where_the_sockets_are() {
         assert_eq!(output.status.code(), Some(1));
         let said = home.said(&output.stdout) + &home.said(&output.stderr);
         assert!(
-            said.ends_with(
+            said.contains(
                 "HOME/data/hearth/caller: others on this machine can enter it, and the callers' \
                  sockets are in it; run chmod 700 on it.\n"
             ),
