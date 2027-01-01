@@ -121,7 +121,8 @@ mount = "prefer urn:notes:=~/.ikigai/hearth/caller/agent.sock"
 - **A caller's scopes go to every peer it lists, as they are**, and mean there what that host takes
   them to mean. `urn:cap:fs:read:.` is every file of a peer that serves files under the prefix. A
   scope to write or delete works there too: only a `file` source is read-only here. The peer's own
-  limit still applies.
+  limit still applies. This is to change: [docs/design/grant.md](docs/design/grant.md) gives
+  each source its own scopes.
 
 A caller cannot tell a source it does not list from one that does not exist. Inside a source it
 does list, it can learn that a name exists and which scope that name needs, though not what it

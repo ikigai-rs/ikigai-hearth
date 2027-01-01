@@ -53,7 +53,11 @@ Not emitted yet, and listed here when they are:
   [ikigai-ui](https://github.com/ikigai-rs/ikigai-ui). Their draft sentences, keyboard paths
   and tests are in [docs/design/control-panel.md](docs/design/control-panel.md); none is pinned
   until a page is built;
-- the guide written for an agent, which a person may read too.
+- the guide written for an agent, which a person may read too;
+- a caller's grant said source by source, by `check`, at the start of `serve`, at
+  `urn:hearth:caller:name:{name}` and in the guide, and the sentences that refuse a grant written
+  for no source or for the wrong one. Their drafts are in sections 5 and 6 of
+  [docs/design/grant.md](docs/design/grant.md); none is pinned until it is built.
 
 ### Not currently in scope
 
@@ -125,6 +129,8 @@ changes.
 
 ### Change history
 
+- 2027-01-01: the design of a grant for each source, with the draft sentences that `check`,
+  `serve` and the caller's page would say. No output changed.
 - 2027-01-01: the control panel's design, with its draft sentences and how each keyboard path
   will be tested. No output changed.
 - 2026-12-31: the first terminal text, the host's own names and the refusals are in scope, with

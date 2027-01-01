@@ -86,6 +86,9 @@ caller that reaches this host gains nothing the owner did not grant to that call
   name, describe it, read it. What the grant does not allow is missing from the list, and refused
   if it is called anyway.
 - **A grant can be narrowed for one task, with an end time.** It is never widened by its holder.
+- **A scope applies to one source.** A caller's file says which scopes go with which source, and a
+  peer is sent only its own. [grant.md](grant.md) has the spelling and how it is enforced; it is
+  not built yet.
 
 An example: an agent that plans meetings holds the scope for free and busy times. It gets a
 free/busy tool. Event titles, places and guests are not in its list, and the machine that owns
