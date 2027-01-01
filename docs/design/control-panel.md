@@ -265,10 +265,17 @@ A sketch of the Sources page, as the HTML the shell would emit (no style, no scr
 **What this caller would see, before it is saved.** The preview draws the same lenses under the
 caller's grant, in the caller's corridor. The owner may do this for any caller, saved or not,
 because every permission a caller holds is one the owner gives. Nothing is widened: the preview
-runs under the owner's capability narrowed to the caller's grant, never the other way.
+runs under the owner's capability narrowed to the caller's grant, never the other way. So it can show
+less than the caller will see, when the caller holds something the panel's own caller does not. The
+page then says so, and names what was left out.
+
+**Permissions are chosen source by source.** Today every permission a caller holds counts at every
+source it lists. The owner decided on 2026-12-31 that each is to count at one source (ledger #5615).
+The forms and previews here are drawn that way, and wait for it.
 
 1. The form posts the declaration it would save to `urn:hearth:draft:digest:{digest}`, which holds
-   those exact bytes in memory for ten minutes. A draft takes effect nowhere: no door serves it.
+   those exact bytes in memory for ten minutes. A draft takes effect nowhere: no door serves it. The
+   host holds at most 16, and the oldest goes first.
 2. The host builds the draft's corridor the way it builds a caller's at start: the sources the
    draft lists, and the names that describe them, each bound exactly.
 3. The page draws `hearth-reach`, `hearth-caller` and the guide in that corridor, under the
@@ -314,9 +321,12 @@ The passkey step needs script (below).
 2. "Compare and trust". The page shows the fingerprint office-mac presented, in groups of four
    characters: `3F9A 11C0 7D2E …`. A screen reader reads each group, because each is its own
    word with `aria-label` spelling the characters.
-3. The page says: "On office-mac, run `ikigai-hearth fingerprint`. Type the last eight characters
-   it shows." Typing them, rather than pressing "They match", is the comparison: a person who did
-   not look cannot pass it by pressing Enter.
+3. The page says: "On office-mac, run `ikigai-hearth fingerprint`. Type its third and eleventh
+   groups." The host picks the two groups at random each time, after it has the certificate. Typing
+   them, rather than pressing "They match", is the comparison: a person who did not look cannot pass
+   it by pressing Enter. **The groups are never fixed ones.** A machine pretending to be office-mac
+   can make certificates until one ends in the right eight characters, which takes hours, not years. It cannot do that for groups it does not know. Pasting the whole fingerprint is accepted
+   too.
 4. A mismatch is refused at the field: "These do not match. Do not trust this machine: another
    computer may be pretending to be office-mac."
 5. A match: "Trust office-mac", then the passkey. The host enrolls the certificate. It is trusted
@@ -383,9 +393,11 @@ session. A session cookie is a bearer value, and the design offers no bearer tok
   authorizes reads only. Whether it may be a cookie, and how it is bound, is the subject of the
   REST door's own `## Tokens` section when that door is built; this note issues no token.
 - **What this does not protect against.** A program running as the owner can write the
-  declaration files directly. The passkey proves that a write through the panel is the owner's. It
-  cannot prove that a file on disk was written by the owner. Decision 2 below asks whether a file
-  that widens a grant should wait for the owner's approval in the panel, as a project's file does.
+  declaration files directly, and the approvals, and the file that says which passkey is the owner's.
+  The passkey proves that a write through the panel is the owner's. It cannot prove that a file on
+  disk was written by the owner, and no check made by a program of the same user can. What stops such
+  an agent is where it runs: in a sandbox, or as another user. Decision 2 below asks what this host
+  does when a file widens a grant.
 
 **A file edited by hand meanwhile.** Every atom has an ETag, the digest of its file's bytes. A form
 carries the ETag it was drawn from. A write with a stale `If-Match` is refused with 412, and the
@@ -503,9 +515,11 @@ describes each key, as `declare.rs` already checks them.
    not given?** Recommendation: yes. It keeps "no door is unlimited by default" true for the panel,
    and `check` says when no caller can write.
 2. **Should a declaration that widens a grant, edited on disk, wait for the owner's approval in the
-   panel before it takes effect?** Recommendation: yes, with a passkey, as a project's file does. A
-   narrowing takes effect at once. This is the only defense against a same-user agent that widens
-   its own grant by editing a file.
+   panel before it takes effect?** Recommendation: not unless the owner turns it on. It always shows:
+   the Checks page and the start lines say "planner can read more since 10:41, when its file changed".
+   Waiting by default would stop a person who edits files from finishing without a browser. It would
+   also look like a wall and not be one, because an agent running as the owner can write the approval
+   as well. It catches mistakes, and a tool that edits a file without meaning harm.
 3. **Is a passkey needed for each write, or once per session?** Recommendation: each write. A
    session is a bearer value a same-user program can copy; one assertion over one change is not.
 4. **May the owner preview any view under any caller's grant?** Recommendation: yes, narrowed from
@@ -518,7 +532,8 @@ describes each key, as `declare.rs` already checks them.
 7. **Does the front wait for the REST door?** Recommendation: yes. The pages need REST and a
    passkey; the order of work in hearth.md already puts the front after it.
 8. **Is a found machine trusted by pressing a button, or by typing part of its fingerprint?**
-   Recommendation: typing the last eight characters, so trusting cannot be done without looking.
+   Recommendation: typing two groups the host picks at random, or pasting all of it, so trusting
+   cannot be done without looking and a look-alike certificate does not pass.
 
 ## Build items
 
@@ -532,7 +547,7 @@ no page.
 | H2 | The vocabulary terms the lenses need: `hearth:Machine`, `hearth:Check`, `hearth:Copy`, `hearth:Refusal`, `hearth:reaches`, `hearth:answeredBy`, `hearth:permission` with its words, `hearth:boundary` | nothing |
 | H3 | Read declarations again when a file changes; keep the last good state when a file is wrong; say so in `check` and in the status | the config home's change feed from ikigai-fs, or a poll |
 | H4 | `urn:hearth:refusal:caller:{name}`: the last 256 refusals per caller, in memory, with what would allow each; a test per kind of refusal; nothing the request carried beyond its name | nothing |
-| H5 | A Sink with a contract on the source and caller atoms: it writes the same TOML file, refuses an unknown key as `check` does, answers an ETag, refuses a stale `If-Match` with the same sentence at every door | H3 |
+| H5 | A Sink with a contract on the source and caller atoms: it writes the same TOML file, refuses an unknown key as `check` does, answers an ETag, refuses a stale `If-Match` with the same sentence at every door | H3, and a grant for each source (ledger #5615) |
 | H6 | `urn:hearth:check:name:{name}`: each check as a resource, so the Checks page reads what `check` prints | nothing |
 | H7 | `urn:hearth:draft:digest:{digest}` and the draft's corridor, for previews; ten minutes, in memory, served by no door | H1 |
 | H8 | The lenses and workspaces as data in `lens/`: `hearth-reach`, `hearth-source`, `hearth-caller`, `hearth-refusal`, `hearth-check`, with snapshot tests | the REST door, ikigai-ui U1 |
