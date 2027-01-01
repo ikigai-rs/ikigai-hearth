@@ -516,6 +516,12 @@ fn a_context_is_refused_by_file_key_and_fix() {
           hearth/context/jaws.toml has too; give one of them another name."
         ]
     );
+    // A terminal command in a context's name is spelled out.
+    assert_eq!(
+        context("name = \"urn:iki:\\u001b[2J\"\n"),
+        ["hearth/context/jaws.toml: `name` has \"urn:iki:\\u{1b}[2J\", which is not a name; write \
+          urn: and then the rest, such as name = \"urn:iki:context:screen-reader:jaws\"."]
+    );
     // Each alone is good; together they go round.
     assert_eq!(
         problems(|home| {
