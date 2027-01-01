@@ -209,7 +209,8 @@ fn a_caller_is_refused_by_file_key_and_fix() {
     };
     assert_eq!(
         caller("door = \"socket\"\ngrant = []\nsource = []\ntool = []"),
-        "hearth/caller/planner.toml: `tool` is not a key of a caller; use door, grant or source."
+        "hearth/caller/planner.toml: `tool` is not a key of a caller; use door, grant, source or \
+         context."
     );
     assert_eq!(
         caller("door = \"quic\"\ngrant = []\nsource = []"),
@@ -275,8 +276,8 @@ fn a_file_in_the_wrong_place_or_with_the_wrong_name_is_refused() {
     );
     assert_eq!(
         one(|home| drop(home.write("config/hearth/sources/more.toml", text))),
-        "hearth/sources: nothing reads this; move it into hearth/source or hearth/caller, or take \
-         it away."
+        "hearth/sources: nothing reads this; move it into hearth/source, hearth/context or \
+         hearth/caller, or take it away."
     );
     // What an editor and a file manager leave behind is not a declaration.
     let home = good();
@@ -419,5 +420,121 @@ fn the_command_line_says_what_it_takes() {
     assert!(
         help.lines().all(|line| line.chars().count() <= 80),
         "{help}"
+    );
+}
+
+/// `good()`, with the planner in the context `jaws`, written as `text`.
+fn context(text: &str) -> Vec<String> {
+    problems(|home| {
+        home.context("jaws", text);
+        home.grant_in("planner", &["urn:cap:fs:read:."], &["notes"], &["jaws"]);
+    })
+}
+
+#[test]
+fn a_context_is_refused_by_file_key_and_fix() {
+    let home = good();
+    home.context(
+        "jaws",
+        "name = \"urn:iki:context:screen-reader:jaws\"\nthere = [\"urn:skills\"]\n\
+         [send]\n\"urn:notes:a\" = \"urn:notes:b\"\n",
+    );
+    home.grant_in("planner", &[], &["notes"], &["jaws"]);
+    let output = home.run(&["check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+
+    assert_eq!(
+        one(|home| home.context("jaws", "name = \"urn:iki:context:jaws\"\n")),
+        "hearth/context/jaws.toml: no caller is in this context; add \"jaws\" to `context` in a \
+         caller, or take the file away."
+    );
+    assert_eq!(
+        one(|home| home.grant_in("planner", &[], &["notes"], &["jaws"])),
+        "hearth/caller/planner.toml: `context` lists \"jaws\", which nobody declared; add \
+         hearth/context/jaws.toml or take \"jaws\" out."
+    );
+    assert_eq!(
+        context("name = \"urn:iki:context:jaws\"\n[send]\n\"urn:notes:a\" = \"urn:notes:a\"\n"),
+        [
+            "hearth/context/jaws.toml: `send` sends \"urn:notes:a\" to itself, which changes \
+          nothing; take it out."
+        ]
+    );
+    assert_eq!(
+        context("name = \"urn:iki:context:jaws\"\nalias = {}\n"),
+        ["hearth/context/jaws.toml: `alias` is not a key of a context; use name, send or there."]
+    );
+    assert_eq!(
+        context("[send]\n"),
+        [
+            "hearth/context/jaws.toml: `name` is missing; add it, such as name = \
+          \"urn:iki:context:screen-reader:jaws\"."
+        ]
+    );
+    assert_eq!(
+        context("name = \"jaws\"\n"),
+        ["hearth/context/jaws.toml: `name` has \"jaws\", which is not a name; write urn: and then \
+          the rest, such as name = \"urn:iki:context:screen-reader:jaws\"."]
+    );
+    assert_eq!(
+        context("name = \"urn:iki:context:jaws\"\nsend = [\"urn:notes:a\"]\n"),
+        [
+            "hearth/context/jaws.toml: `send` must be a table of names, such as [send] \
+          \"urn:skills:reader\" = \"urn:skills:reader:jaws\"."
+        ]
+    );
+    assert_eq!(
+        context("name = \"urn:iki:context:jaws\"\n[send]\n\"urn:notes:a\" = 1\n"),
+        ["hearth/context/jaws.toml: `send` gives \"urn:notes:a\" something other than a name in \
+          quotes; write one, such as [send] \"urn:skills:reader\" = \"urn:skills:reader:jaws\"."]
+    );
+    assert_eq!(
+        context(
+            "name = \"urn:iki:context:jaws\"\n[send]\n\
+             \"urn:hearth:caller:name:planner\" = \"urn:notes:a\"\n"
+        ),
+        [
+            "hearth/context/jaws.toml: `send` has \"urn:hearth:caller:name:planner\", and \
+          urn:hearth holds this host's own names, which no context changes; take it out."
+        ]
+    );
+    assert_eq!(
+        context("name = \"urn:iki:context:jaws\"\nthere = [\"urn:notes:\"]\n"),
+        [
+            "hearth/context/jaws.toml: `there` has \"urn:notes:\", which ends in a colon; write \
+          \"urn:notes\"."
+        ]
+    );
+    assert_eq!(
+        problems(|home| {
+            home.context("jaws", "name = \"urn:iki:context:reader\"\n");
+            home.context("nvda", "name = \"urn:iki:context:reader\"\n");
+            home.grant_in("planner", &[], &["notes"], &["jaws", "nvda"]);
+        }),
+        [
+            "hearth/context/nvda.toml: `name` is \"urn:iki:context:reader\", which \
+          hearth/context/jaws.toml has too; give one of them another name."
+        ]
+    );
+    // Each alone is good; together they go round.
+    assert_eq!(
+        problems(|home| {
+            home.context(
+                "jaws",
+                "name = \"urn:iki:context:jaws\"\n[send]\n\"urn:notes:a\" = \"urn:notes:b\"\n",
+            );
+            home.context(
+                "date",
+                "name = \"urn:iki:context:date\"\n[send]\n\"urn:notes:b\" = \"urn:notes:a\"\n",
+            );
+            home.grant_in("planner", &[], &["notes"], &["jaws", "date"]);
+            home.grant_in("reader", &[], &["notes"], &["jaws"]);
+            home.grant_in("dated", &[], &["notes"], &["date"]);
+        }),
+        [
+            "hearth/caller/planner.toml: its contexts send \"urn:notes:a\" to \"urn:notes:b\" and \
+          back to \"urn:notes:a\", so it would never be answered; take one of those sends out, or \
+          one of the contexts."
+        ]
     );
 }

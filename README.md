@@ -34,8 +34,8 @@ what works today. Nothing is published.
 ## What works today
 
 Files of a directory and other ikigai hosts, for callers on the same machine. Each caller has a
-socket of its own, and what it can do there is what its declaration grants. It runs on macOS and
-Linux.
+socket of its own, and what it can do there is what its declaration grants. A caller can be in
+contexts, which give one name the answer that fits it. It runs on macOS and Linux.
 
 Not built yet: MCP, QUIC, REST, repositories, databases, APIs, local copies, finding machines, and
 the control panel.
@@ -48,9 +48,9 @@ ikigai-hearth serve    # answers every caller until it is stopped
 
 ### Declare what you have
 
-One TOML file for each source and each caller, in the config home every ikigai host uses
-(`~/.config/ikigai`, or `$XDG_CONFIG_HOME/ikigai`). The file's name is the source's or the caller's
-name: lowercase letters, digits and single hyphens.
+One TOML file for each source, each context and each caller, in the config home every ikigai host uses
+(`~/.config/ikigai`, or `$XDG_CONFIG_HOME/ikigai`). The file's name is the source's, the context's or
+the caller's name: lowercase letters, digits and single hyphens.
 
 ```toml
 # ~/.config/ikigai/hearth/source/notes.toml
@@ -93,6 +93,55 @@ source = ["notes"]
 | `door` | yes | how it connects; `"socket"` is the only door so far |
 | `grant` | yes | the scopes it holds, each written whole; `[]` is none |
 | `source` | yes | the sources it can reach, by name; `[]` is none |
+| `context` | no | the contexts it is in, by name; the last one is asked first; left out, none |
+
+### Contexts
+
+One name can need a different answer for different callers: an agent that tests with JAWS needs
+other criteria from `urn:skills:reader.md` than one that tests with NVDA. A context sends the names
+it changes to others, and the caller asks for the same name as everyone else.
+
+```toml
+# ~/.config/ikigai/hearth/context/jaws.toml
+name = "urn:iki:context:screen-reader:jaws"
+there = ["urn:skills:remote"]
+
+[send]
+"urn:skills:reader.md" = "urn:skills:jaws/reader.md"
+"urn:skills:2026/reader.md" = "urn:skills:2026/jaws/reader.md"
+```
+
+```toml
+# ~/.config/ikigai/hearth/caller/windows-tester.toml
+door = "socket"
+grant = ["urn:cap:fs:read:."]
+source = ["skills"]
+context = ["jaws", "date"]
+```
+
+| Context key | Needed | Meaning |
+|---|---|---|
+| `name` | yes | its public name, a URN; no two contexts share one |
+| `send` | no | a table: each name it changes, and the whole name it sends it to |
+| `there` | no | prefixes whose names only the machine that holds them could put together in this context |
+
+- **The last context listed is asked first**, and the first one that sends a name sends it. The new
+  name is asked of every context again, until none changes it. So a date, listed last, sends
+  `urn:skills:reader.md` to `urn:skills:2026/reader.md`, and the screen reader sends that on to
+  `urn:skills:2026/jaws/reader.md`. Sends that lead back to a name are refused by `check`.
+- **A context never adds access.** The name it sends to is read with the caller's own grant, from
+  the sources the caller lists. A name it may not read, and one that is not there, are refused in
+  the same words, so a context never tells a caller that a name exists.
+- **Answers do not mix.** Each caller's contexts are its own, and nothing is kept: every answer is
+  made again for the caller that asks. Contexts are read when the host starts, like the rest.
+- **Across machines, the answer is put together here.** The host sends the name on and asks a
+  `peer` for the plain name it was sent to. The peer is never told the context. A name under a
+  prefix in `there` could only be put together by the machine that holds it, and no request can
+  carry a context yet, so it is refused, and the refusal says so. It is never answered as if there
+  were no context.
+
+`check` also reports a context no caller is in, a context a caller lists that nobody declared, and
+a context that sends a name to itself.
 
 An unknown key, or anything else wrong, stops the host from starting, in a sentence that names the
 file, the key and the fix. Declarations are read when the host starts, so restart it after a
@@ -128,13 +177,14 @@ A caller cannot tell a source it does not list from one that does not exist. Ins
 does list, it can learn that a name exists and which scope that name needs, though not what it
 says.
 
-Four more names describe the host. Each takes a scope of its own and answers as plain text, or as
-Turtle with `as=text/turtle`. A caller can read them about itself and its own sources only.
+Five more names describe the host. Each takes a scope of its own and answers as plain text, or as
+Turtle with `as=text/turtle`. A caller can read them about itself and its own sources and contexts only.
 
 | Name | Scope | Says |
 |---|---|---|
 | `urn:hearth:source:name:{name}` | `urn:cap:hearth:read:source` | what the source is and where |
-| `urn:hearth:caller:name:{name}` | `urn:cap:hearth:read:caller` | the grant and the sources |
+| `urn:hearth:caller:name:{name}` | `urn:cap:hearth:read:caller` | the grant, the sources and the contexts |
+| `urn:hearth:context:name:{name}` | `urn:cap:hearth:read:context` | its public name, where it sends each name, and `there` |
 | `urn:hearth:route:prefix:{prefix}` | `urn:cap:hearth:read:route` | which source answers there |
 | `urn:hearth:status:source:{name}` | `urn:cap:hearth:read:status` | whether it answers now, and when it last did |
 

@@ -61,6 +61,20 @@ impl Home {
         );
     }
 
+    pub fn context(&self, name: &str, text: &str) {
+        self.write(&format!("config/hearth/context/{name}.toml"), text);
+    }
+
+    /// A caller in the contexts `context`, the last one asked first.
+    pub fn grant_in(&self, name: &str, grant: &[&str], source: &[&str], context: &[&str]) {
+        self.caller(
+            name,
+            &format!(
+                "door = \"socket\"\ngrant = {grant:?}\nsource = {source:?}\ncontext = {context:?}\n"
+            ),
+        );
+    }
+
     pub fn grant(&self, name: &str, grant: &[&str], source: &[&str]) {
         self.caller(
             name,
@@ -171,6 +185,8 @@ pub const SLOW: std::time::Duration = std::time::Duration::from_secs(2);
 #[derive(Clone, Default)]
 pub struct Calendar {
     pub held: Arc<Mutex<Vec<Capability>>>,
+    /// Each name it was asked for, as it arrived.
+    pub asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Calendar {
@@ -180,6 +196,7 @@ impl Calendar {
             scope,
             answer,
             held: Arc::clone(&self.held),
+            asked: Arc::clone(&self.asked),
         };
         let bind = |space: EndpointSpace, answers: Answers| {
             space.bind(
@@ -225,12 +242,15 @@ struct Answers {
     scope: &'static str,
     answer: &'static str,
     held: Arc<Mutex<Vec<Capability>>>,
+    asked: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait::async_trait]
 impl Endpoint for Answers {
     async fn invoke(&self, inv: &Invocation<'_>) -> ikigai_core::Result<Representation> {
         self.held.lock().unwrap().push(inv.capability.clone());
+        let asked = inv.request.target.as_str().to_string();
+        self.asked.lock().unwrap().push(asked);
         if self.name == "slow" {
             std::thread::sleep(SLOW);
         }

@@ -12,7 +12,8 @@ use std::sync::{mpsc, Arc};
 use ikigai_core::{Capability, EndpointSpace, Fallback, Iri, Kernel, Level, Space};
 use ikigai_ipc::{Admission, Limits};
 
-use crate::declare::{check_private, Caller, Declared, Homes, Kind, Source};
+use crate::context::Contexts;
+use crate::declare::{check_private, Caller, Context, Declared, Homes, Kind, Source};
 use crate::peer::{Peer, PeerSpace};
 use crate::text::plain;
 use crate::{caller_iri, file, resource, source_iri, OWN_PREFIX};
@@ -41,7 +42,7 @@ impl Host {
             .collect();
         let mut callers = BTreeMap::new();
         for (name, caller) in &declared.callers {
-            let kernel = kernel(name, caller, &declared.sources, &peers)
+            let kernel = kernel(name, caller, declared, &peers)
                 .map_err(|e| format!("hearth/caller/{name}.toml: {}.", plain(&e)))?;
             callers.insert(name.clone(), (caller.clone(), Arc::new(kernel)));
         }
@@ -101,10 +102,18 @@ impl Host {
 fn kernel(
     name: &str,
     caller: &Caller,
-    sources: &BTreeMap<String, Source>,
+    declared: &Declared,
     peers: &BTreeMap<&str, Arc<Peer>>,
 ) -> Result<Kernel, String> {
+    let sources: &BTreeMap<String, Source> = &declared.sources;
+    let contexts = Contexts::new(caller, &declared.contexts)?;
     let mut own = resource::bind_caller(EndpointSpace::new(), name, caller);
+    for name in &caller.context {
+        let context: Option<&Context> = declared.contexts.get(name);
+        if let Some(context) = context {
+            own = resource::bind_context(own, name, context);
+        }
+    }
     let mut spaces: Vec<Arc<dyn Space>> = Vec::new();
     for name in &caller.source {
         let source = sources
@@ -127,6 +136,8 @@ fn kernel(
         let level = Iri::parse(source_iri(name)).map_err(|e| e.to_string())?;
         spaces.push(Arc::new(Level::new(level, answers)));
     }
+    // A name a context changes is sent on before any source is asked for it.
+    spaces.insert(0, Arc::new(contexts));
     spaces.insert(0, Arc::new(own));
     let root: Arc<dyn Space> = Arc::new(Fallback::new(spaces));
     Kernel::with_meta_renderer(root, Arc::new(ikigai_vocab::TurtleRenderer))

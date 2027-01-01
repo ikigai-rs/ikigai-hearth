@@ -1,17 +1,19 @@
 //! A personal ikigai host: one place that finds, routes to and caches a person's files,
 //! repositories, machines, databases and APIs, for people, agents and other ikigai hosts.
 //!
-//! What is built so far: declarations read from the config home, `file` and `peer` sources, and
-//! one local socket per caller. The README has the keys; `docs/design/hearth.md` is the design.
+//! What is built so far: declarations read from the config home, `file` and `peer` sources,
+//! contexts, and one local socket per caller. The README has the keys; `docs/design/hearth.md` is the design.
 //!
 //! The host is a composition. ikigai-fs reads the files, ikigai-resolve and ikigai-ipc reach the
 //! peers, and ikigai-ipc serves the callers. What is written here is the part no module can hold:
 //!
 //! - [`declare`] reads the files a person writes and says what is wrong with them.
 //! - [`host`] gives each caller a kernel holding only its own sources, behind its own socket.
-//! - The four names under `urn:hearth:` that describe *this* host's declarations and routes.
+//! - A caller's contexts send a name it asks for to another, under its own grant.
+//! - The five names under `urn:hearth:` that describe *this* host's declarations and routes.
 #![forbid(unsafe_code)]
 
+mod context;
 pub mod declare;
 mod file;
 pub mod host;
@@ -38,6 +40,15 @@ pub fn source_iri(name: &str) -> String {
 /// ```
 pub fn caller_iri(name: &str) -> String {
     format!("{OWN_PREFIX}:caller:name:{name}")
+}
+
+/// The name of a context, as a resource.
+///
+/// ```
+/// assert_eq!(ikigai_hearth::context_iri("jaws"), "urn:hearth:context:name:jaws");
+/// ```
+pub fn context_iri(name: &str) -> String {
+    format!("{OWN_PREFIX}:context:name:{name}")
 }
 
 /// The name of the route for a prefix.

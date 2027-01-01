@@ -7,7 +7,7 @@
 <https://ikigai-rs.dev/ns/hearth> a owl:Ontology ;
     owl:versionInfo "0.1.0" ;
     rdfs:label "ikigai-hearth" ;
-    rdfs:comment "What a hearth host says about itself: its sources, its callers, its routes and whether each source answers." .
+    rdfs:comment "What a hearth host says about itself: its sources, its contexts, its callers, its routes and whether each source answers." .
 
 hearth:Source a rdfs:Class ;
     rdfs:label "Source" ;
@@ -16,6 +16,10 @@ hearth:Source a rdfs:Class ;
 hearth:Caller a rdfs:Class ;
     rdfs:label "Caller" ;
     rdfs:comment "Someone a host answers, with the scopes it holds and the sources it can reach." .
+
+hearth:Context a rdfs:Class ;
+    rdfs:label "Context" ;
+    rdfs:comment "What a caller is in that sends some names it asks for to others, so that one name has the answer that fits that caller." .
 
 hearth:Route a rdfs:Class ;
     rdfs:label "Route" ;
@@ -74,3 +78,29 @@ hearth:lastAnswered a rdf:Property ;
     rdfs:range xsd:dateTime ;
     rdfs:label "last answered" ;
     rdfs:comment "When the source last answered the host. Absent when it has not since the host started." .
+
+hearth:context a rdf:Property ;
+    rdfs:domain hearth:Caller ;
+    rdfs:range hearth:Context ;
+    rdfs:label "context" ;
+    rdfs:comment "A context the caller is in. The last one its declaration lists is asked first." .
+
+hearth:publicName a rdf:Property ;
+    rdfs:domain hearth:Context ;
+    rdfs:label "public name" ;
+    rdfs:comment "The name others know a context by, such as urn:iki:context:screen-reader:jaws." .
+
+hearth:changes a rdf:Property ;
+    rdfs:domain hearth:Context ;
+    rdfs:label "changes" ;
+    rdfs:comment "A name the context sends to another. Where it goes is the object of hearth:sentTo on that name, in the same graph." .
+
+hearth:sentTo a rdf:Property ;
+    rdfs:label "sent to" ;
+    rdfs:comment "The name the subject is sent to, in the context whose graph this is." .
+
+hearth:there a rdf:Property ;
+    rdfs:domain hearth:Context ;
+    rdfs:range xsd:string ;
+    rdfs:label "there" ;
+    rdfs:comment "A prefix whose names only the machine that holds them could put together in the context. A request for one is refused until requests carry a context." .

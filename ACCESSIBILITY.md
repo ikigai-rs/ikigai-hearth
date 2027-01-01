@@ -41,7 +41,12 @@ What the host emits today, all of it plain text without color:
   sentences that refuse a declaration, a command line or a socket (`tests/declare.rs`,
   `tests/serve.rs`);
 - what it says about itself at `urn:hearth:…`, one fact to a line with its word first
-  (`tests/serve.rs`);
+  (`tests/serve.rs`, and `tests/context.rs` for a context and the contexts a caller is in);
+- the sentences that refuse a context's declaration, and the one that reports sends going round in
+  a circle (`tests/declare.rs`);
+- the two sentences a caller reads when a context sends its name to one with no answer it may
+  read, or when a name could only be put together in its context by another machine
+  (`tests/context.rs`);
 - the sentence a caller reads when this host refuses a request or a source is not answering
   (`tests/serve.rs`);
 - the lines `serve` prints while it runs when a peer or a connection fails. ikigai-resolve and
@@ -87,7 +92,7 @@ No conformance claim. The terminal text has been checked by tests only. No page 
 | Pages checked by axe in every theme | Blocked | no page exists yet |
 | Pages operated from the keyboard alone | Blocked | no page exists yet |
 | Declaration and command-line sentences pinned by tests | Pass | `tests/declare.rs`; the parts the operating system or the TOML reader words are not pinned |
-| Start lines and request refusals pinned by tests | Pass | `tests/serve.rs` |
+| Start lines and request refusals pinned by tests | Pass | `tests/serve.rs`; the refusals in a context in `tests/context.rs` |
 | Each problem is one line that names the file, the key and the fix | Pass | `tests/declare.rs` |
 | Nothing in a declaration reaches the terminal as a control character | Pass | `nothing_a_file_holds_reaches_the_terminal_as_a_command` in `tests/declare.rs`; `src/text.rs` |
 | Nothing a peer refuses with reaches the terminal as a control character | Pass | `nothing_a_peer_says_reaches_the_terminal_as_a_command` in `tests/hostile.rs` |
@@ -129,6 +134,9 @@ changes.
 
 ### Change history
 
+- 2027-01-01: contexts. The sentences that refuse a context's declaration, the two a caller reads
+  when a context refuses a name, and the lines of `urn:hearth:context:name:{name}` and the
+  contexts a caller is in, each pinned by a test.
 - 2027-01-01: the design of a grant for each source, with the draft sentences that `check`,
   `serve` and the caller's page would say. No output changed.
 - 2027-01-01: the control panel's design, with its draft sentences and how each keyboard path
