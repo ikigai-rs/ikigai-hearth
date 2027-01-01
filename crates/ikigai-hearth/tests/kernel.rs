@@ -5,7 +5,7 @@ mod common;
 use common::{Calendar, Home, FREEBUSY};
 use futures::executor::block_on;
 use ikigai_core::{Capability, Error, Iri, Request, Verb};
-use ikigai_hearth::declare::{Caller, Declared, Kind, Source};
+use ikigai_hearth::declare::{Caller, Context, Declared, Kind, Source};
 use ikigai_hearth::host::Host;
 
 fn with(prefix: &str, kind: Kind) -> Declared {
@@ -18,6 +18,7 @@ fn with(prefix: &str, kind: Kind) -> Declared {
     let caller = Caller {
         grant: Vec::new(),
         source: vec!["one".to_string()],
+        context: Vec::new(),
     };
     declared.callers.insert("agent".to_string(), caller);
     declared
@@ -73,4 +74,38 @@ fn a_peer_is_never_asked_as_its_owner() {
     assert!(matches!(answer, Err(Error::Denied(_))), "{answer:?}");
     assert!(calendar.held.lock().unwrap().is_empty());
     assert!(read(&host, name, &Capability::scoped([FREEBUSY])).is_ok());
+}
+
+/// `declare::read` refuses both. This is what holds for a host put together by hand.
+#[test]
+fn a_context_that_is_missing_or_goes_round_is_refused_when_put_together() {
+    let home = Home::new();
+    let files = Kind::File {
+        directory: home.at(""),
+    };
+    let mut declared = with("urn:notes", files);
+    let agent = declared.callers.get_mut("agent").unwrap();
+    agent.context = vec!["jaws".to_string()];
+    let missing = Host::new(&declared).err().unwrap();
+    assert_eq!(
+        missing,
+        "hearth/caller/agent.toml: nobody declared the context jaws."
+    );
+    let mut round = Context {
+        name: "urn:iki:context:jaws".to_string(),
+        ..Context::default()
+    };
+    round
+        .send
+        .insert("urn:notes:a".into(), "urn:notes:b".into());
+    round
+        .send
+        .insert("urn:notes:b".into(), "urn:notes:a".into());
+    declared.contexts.insert("jaws".to_string(), round);
+    let circle = Host::new(&declared).err().unwrap();
+    assert_eq!(
+        circle,
+        "hearth/caller/agent.toml: its contexts send urn:notes:a to urn:notes:b to urn:notes:a \
+         round in a circle."
+    );
 }

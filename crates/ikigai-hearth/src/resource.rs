@@ -1,5 +1,5 @@
-//! The four names this host answers itself: its sources, its callers, its routes and whether each
-//! source answers. They describe this host's own declarations, so no module can hold them.
+//! The five names this host answers itself: its sources, its contexts, its callers, its routes and
+//! whether each source answers. They describe this host's own declarations, so no module can hold them.
 //!
 //! A caller's kernel binds only the ones about that caller and its sources, each at its exact
 //! name. So any other is not found, in the words a name nobody bound is not found, and the
@@ -16,10 +16,10 @@ use ikigai_core::{
 use oxrdf::{Literal, NamedNode, Triple};
 use oxttl::TurtleSerializer;
 
-use crate::declare::{Caller, Kind, Source};
+use crate::declare::{Caller, Context, Kind, Source};
 use crate::peer::Peer;
 use crate::text::plain;
-use crate::{caller_iri, route_iri, source_iri, status_iri};
+use crate::{caller_iri, context_iri, route_iri, source_iri, status_iri};
 
 /// This host's terms, defined in `src/vocabulary.ttl`.
 const NS: &str = "https://ikigai-rs.dev/ns/hearth#";
@@ -47,6 +47,8 @@ enum Told {
     Name(String),
     Time(String),
     Yes(bool),
+    /// A name a context changes, and the name it sends it to.
+    Send(String, String),
 }
 
 fn own(word: &'static str, term: &str, value: Told) -> Fact {
@@ -119,6 +121,42 @@ pub(crate) fn bind_caller(space: EndpointSpace, name: &str, caller: &Caller) -> 
     )
 }
 
+/// Binds what this host says about one context.
+pub(crate) fn bind_context(space: EndpointSpace, name: &str, context: &Context) -> EndpointSpace {
+    let (this, context) = (name.to_string(), context.clone());
+    space.bind(
+        Exact::new(context_iri(name)),
+        Record {
+            about: &CONTEXT,
+            facts: Box::new(move || context_facts(&this, &context)),
+        },
+    )
+}
+
+fn context_facts(name: &str, context: &Context) -> Vec<Fact> {
+    let mut facts = vec![
+        label(name),
+        own(
+            "public name",
+            "publicName",
+            Told::Name(context.name.clone()),
+        ),
+    ];
+    facts.extend(
+        context
+            .send
+            .iter()
+            .map(|(from, to)| own("send", "changes", Told::Send(from.clone(), to.clone()))),
+    );
+    facts.extend(
+        context
+            .there
+            .iter()
+            .map(|prefix| own("there", "there", Told::Text(prefix.clone()))),
+    );
+    facts
+}
+
 fn source_facts(name: &str, source: &Source) -> Vec<Fact> {
     let path = |path: &Path| Told::Text(path.to_string_lossy().into_owned());
     let place = match &source.kind {
@@ -156,6 +194,8 @@ fn caller_facts(name: &str, caller: &Caller) -> Vec<Fact> {
     }));
     let sources = caller.source.iter();
     facts.extend(sources.map(|name| own("source", "source", Told::Name(source_iri(name)))));
+    let contexts = caller.context.iter();
+    facts.extend(contexts.map(|name| own("context", "context", Told::Name(context_iri(name)))));
     facts
 }
 
@@ -205,8 +245,19 @@ const CALLER: About = About {
     id: "hearth-caller",
     class: "Caller",
     title: "A caller this host answers",
-    summary: "The door you came in by, the scopes you hold and the sources you can reach.",
+    summary: "The door you came in by, the scopes you hold, the sources you can reach and the \
+              contexts you are in.",
     scope: "urn:cap:hearth:read:caller",
+};
+
+const CONTEXT: About = About {
+    id: "hearth-context",
+    class: "Context",
+    title: "A context a caller is in",
+    summary: "One declaration: the context's public name, each name it changes and the name it \
+              sends it to, and the prefixes only the machine that holds them could put together \
+              in it.",
+    scope: "urn:cap:hearth:read:context",
 };
 
 const ROUTE: About = About {
@@ -297,6 +348,7 @@ fn as_text(facts: &[Fact]) -> String {
         let value = match &fact.value {
             Told::Text(text) | Told::Name(text) | Told::Time(text) => plain(text).into_owned(),
             Told::Yes(yes) => if *yes { "yes" } else { "no" }.to_string(),
+            Told::Send(from, to) => format!("{} to {}", plain(from), plain(to)),
         };
         format!("{}: {value}\n", fact.word)
     };
@@ -313,13 +365,15 @@ fn as_turtle(subject: &str, class: &str, facts: &[Fact]) -> Result<Vec<u8>> {
         named(RDF_TYPE)?,
         named(&format!("{NS}{class}"))?,
     )];
+    // What is said about another subject, after everything about this one.
+    let mut later = Vec::new();
     for fact in facts {
         let typed = |text: &str, datatype: &str| -> Result<Literal> {
             let datatype = named(&format!("{XSD}{datatype}"))?;
             Ok(Literal::new_typed_literal(text, datatype))
         };
         let predicate = named(&fact.predicate)?;
-        triples.push(match &fact.value {
+        let triple = match &fact.value {
             Told::Text(text) => Triple::new(
                 subject.clone(),
                 predicate,
@@ -332,8 +386,20 @@ fn as_turtle(subject: &str, class: &str, facts: &[Fact]) -> Result<Vec<u8>> {
                 predicate,
                 typed(&yes.to_string(), "boolean")?,
             ),
-        });
+            // Two statements, so that no node is left without a name: the context changes the
+            // one, and in this context the one is sent to the other.
+            Told::Send(from, to) => {
+                later.push(Triple::new(
+                    named(from)?,
+                    named(&format!("{NS}sentTo"))?,
+                    named(to)?,
+                ));
+                Triple::new(subject.clone(), predicate, named(from)?)
+            }
+        };
+        triples.push(triple);
     }
+    triples.extend(later);
     let failed = |e: std::io::Error| Error::Endpoint(format!("writing Turtle: {e}"));
     // One prefix: the serializer writes several in no fixed order, and the same facts are to be the
     // same bytes.

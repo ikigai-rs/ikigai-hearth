@@ -148,7 +148,7 @@ say so in every request. The caller has a **context**, and the name stays the sa
 # context/jaws.toml
 name = "urn:iki:context:screen-reader:jaws"
 
-[alias]
+[send]
 "urn:skills:criteria:reader" = "urn:skills:criteria:reader:jaws"
 
 # caller/windows-tester.toml
@@ -158,7 +158,9 @@ source = ["skills"]
 context = ["jaws"]
 ```
 
-These keys are an illustration until the build item settles them.
+These are the keys that were built (ledger #5663): `name`, `[send]`, and `there` for the prefixes
+whose names only the machine that holds them could put together in the context. The README has
+each one.
 
 - **A context is data.** It sends a name somewhere else. Most need no code.
 - **They stack.** A caller can have several, and the last one listed is asked first. A date and a
