@@ -5,6 +5,10 @@ that carries it.
 
 ## Unreleased
 
+- Design: a grant for each source, `docs/design/grant.md`. A scope a caller holds is to apply to
+  one source, written `grant.notes = ["urn:cap:fs:read:."]`; today every scope counts at every
+  source a caller lists. It says how files of the first version are read or refused. Nothing is
+  built from it yet.
 - The design of the front and the control panel, `docs/design/control-panel.md`: the lenses
   over the host, the five pages, each task step by step, and what ikigai-ui still lacks. Nothing
   is built from it yet.
