@@ -14,14 +14,14 @@ Adapted from the [ACCESSIBILITY.md template](https://github.com/mgifford/ACCESSI
 | Field | Value |
 |---|---|
 | Project | ikigai-hearth: a personal host that routes to and caches a person's sources, as a Rust binary that serves pages and prints terminal text |
-| Published at | not published: a scaffold |
+| Published at | not published |
 | Owner | the maintainers of this repository |
 | Report a barrier | [a GitHub issue](https://github.com/ikigai-rs/ikigai-hearth/issues/new) |
 | Private channel | [private vulnerability reporting](https://github.com/ikigai-rs/ikigai-hearth/security/advisories/new), for anything security-sensitive |
 | Target | WCAG 2.2 Level AA, for any page or terminal that presents this output |
 | Status | Evaluation in progress. No conformance claim. |
 | Last reviewed | 2026-12-31 |
-| Next review | when the host first serves a page or prints a line |
+| Next review | when the host first serves a page |
 
 ## Commitment
 
@@ -35,20 +35,29 @@ plain words pinned exactly by a test, and this file will say what has not been t
 
 ### In scope
 
-Nothing is emitted yet. As the host adds output people read, each kind is listed here with its
-form and its test:
+What the host emits today, all of it plain text without color:
+
+- what the program prints in a terminal: its help, its start lines, the result of `check`, and the
+  sentences that refuse a declaration, a command line or a socket (`tests/declare.rs`,
+  `tests/serve.rs`);
+- what it says about itself at `urn:hearth:…`, one fact to a line with its word first
+  (`tests/serve.rs`);
+- the sentence a caller reads when this host refuses a request or a source is not answering
+  (`tests/serve.rs`);
+- the lines `serve` prints while it runs when a peer or a connection fails. ikigai-resolve and
+  ikigai-ipc write them, and no test here pins them.
+
+Not emitted yet, and listed here when they are:
 
 - the control panel's pages and forms, composed with
   [ikigai-ui](https://github.com/ikigai-rs/ikigai-ui);
-- what the binary prints in a terminal: its start lines, its checks and the sentences that refuse
-  a bad declaration;
-- the guide written for an agent, which a person may read too;
-- the sentence a caller reads when a request is refused.
+- the guide written for an agent, which a person may read too.
 
 ### Not currently in scope
 
 What a source returns: the host passes on a file, an event or a row as its owner wrote it. How the
-control panel presents it is in scope once a page exists.
+control panel presents it is in scope once a page exists. A refusal that a module or another host
+wrote, such as ikigai-fs on a path outside a directory, is that repository's text.
 
 ## The rules that output follows
 
@@ -63,7 +72,7 @@ American English.
 
 ## Conformance status
 
-No conformance claim. There is no output to evaluate yet.
+No conformance claim. The terminal text has been checked by tests only. No page exists.
 
 ## Evidence
 
@@ -71,12 +80,24 @@ No conformance claim. There is no output to evaluate yet.
 |---|---|---|
 | Pages checked by axe in every theme | Blocked | no page exists yet |
 | Pages operated from the keyboard alone | Blocked | no page exists yet |
-| Refusal sentences pinned by tests | Blocked | the crate emits no refusal yet |
-| Pages and terminal text read by a screen reader | Blocked | nothing to read yet; no screen-reader session has been run |
+| Declaration and command-line sentences pinned by tests | Pass | `tests/declare.rs`; the parts the operating system or the TOML reader words are not pinned |
+| Start lines and request refusals pinned by tests | Pass | `tests/serve.rs` |
+| Each problem is one line that names the file, the key and the fix | Pass | `tests/declare.rs` |
+| Nothing in a declaration reaches the terminal as a control character | Pass | `nothing_a_file_holds_reaches_the_terminal_as_a_command` in `tests/declare.rs`; `src/text.rs` |
+| Nothing a peer refuses with reaches the terminal as a control character | Pass | `nothing_a_peer_says_reaches_the_terminal_as_a_command` in `tests/hostile.rs` |
+| Help fits a terminal of 80 columns | Pass | `the_command_line_says_what_it_takes` in `tests/declare.rs` |
+| Terminal text at 200% and 400% zoom | Blocked | not run: needs a person at a terminal |
+| Terminal text read by a screen reader | Blocked | no screen-reader session has been run |
+| Pages read by a screen reader | Blocked | no page exists yet |
 
 ## Known limitations
 
-None known, because nothing is emitted yet.
+- `check` prints every problem in one list. It cannot be asked for one file at a time.
+- A long path is printed whole and wraps where the terminal wraps it.
+- The words an operating system or the TOML reader gives for a failure are passed on as they are,
+  and some are terse.
+- The lines `serve` prints when a peer fails are long and use the words of ikigai's modules, not
+  this program's.
 
 ## Contributor requirements
 
@@ -97,11 +118,13 @@ If neither route works for you, say so in whichever you can reach and we will fi
 
 ## Ownership and review
 
-The maintainers of this repository own this file and review it whenever the crate first emits
-output people read.
+The maintainers of this repository own this file and review it whenever the output people read
+changes.
 
 ### Change history
 
+- 2026-12-31: the first terminal text, the host's own names and the refusals are in scope, with
+  their tests.
 - 2026-12-31: first version, for the scaffold.
 
 ## References

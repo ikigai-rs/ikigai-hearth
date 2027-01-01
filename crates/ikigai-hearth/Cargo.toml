@@ -9,14 +9,38 @@ repository.workspace = true
 readme = "../../README.md"
 keywords = ["ikigai", "roc", "agents", "mcp", "routing"]
 categories = ["command-line-utilities"]
-# A scaffold: nothing is published until the host starts and answers a caller.
+# Not published yet: the MCP, QUIC and REST doors come first.
 publish = false
 
 [features]
 # The doors a build can leave out. Both are on by default so that an ordinary install reaches other
-# machines; `--no-default-features` builds the socket and MCP doors alone. Empty until each lands.
+# machines; `--no-default-features` builds the socket and MCP doors alone. Empty until each lands:
+# only the socket door is built so far, and it is in every build.
 default = ["quic", "rest"]
 quic = []
 rest = []
 
 [dependencies]
+async-trait = "0.1"
+# The config home and data home every ikigai host uses, the kernel, and its capabilities.
+ikigai-core = "0.5.19"
+# The file source: a jailed directory with a capability per path.
+ikigai-fs = "0.7.1"
+# The caller doors, and the connection to a peer.
+ikigai-ipc = "0.8.2"
+# `MountedRemote`, which puts another host's names in this one, and the one rule for `~`.
+ikigai-resolve = "0.8.3"
+# Renders contracts, so that a host which mounts this one can read them.
+ikigai-vocab = "0.5.19"
+# When a source last answered, as an XSD date and time.
+jiff = { version = "0.2.18", default-features = false, features = ["std"] }
+# The Turtle face, escaped by a serializer rather than by hand.
+oxrdf = "0.3.5"
+oxttl = "0.2.5"
+# Reads the declarations.
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+futures = { version = "0.3", default-features = false, features = ["executor", "std"] }
+ikigai-conformance = "0.16.0"
+tempfile = "3"
