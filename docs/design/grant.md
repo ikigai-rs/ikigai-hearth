@@ -1,7 +1,9 @@
 # A grant for each source
 
-**Status:** a design, for ledger #5615. Nothing here is built. The owner decided on 2026-12-31 that
-a scope a caller holds applies to one source. This note says how. It has to be settled before
+**Status:** a design, for ledger #5615, accepted by the owner on 2026-12-31 with one change: the
+narrowing is built in ikigai-core first (section 3, way D), and way A is not built. Nothing here is
+built yet. The owner decided the same day that a scope a caller holds applies to one source; this
+note says how. It has to be settled before
 agents connect over MCP, because an agent's tools are drawn from its grant.
 
 ## Today
@@ -46,7 +48,7 @@ Each claim below was tried at `447a6ad` on macOS, and the command is given.
 |---|---|---|
 | 1 | The spelling | `grant.{source} = [scopes]`, one line for each source. The `source` key goes. |
 | 2 | A scope outside any source | Only the host's own `urn:cap:hearth:` scopes, under a key of their own, `hearth`. Anything else is refused. |
-| 3 | Enforcement | One narrowed capability for each source: everything a source answers runs under `attenuate(that source's scopes + the caller's principal)`. Now by forwarding to a kernel per source; later by an overlay in ikigai-core. |
+| 3 | Enforcement | One narrowed capability for each source: everything a source answers runs under `attenuate(that source's scopes + the caller's principal)`, by an overlay in ikigai-core that each source is mounted under. |
 | 4 | What reaches a peer | That source's scopes and the caller's principal, nothing else. |
 | 5 | `check`, the caller's page and the guide | Each says the grant source by source, in a line a person can read aloud. |
 | 6 | Files from the first version | One source, or none: read as they are, and `check` shows the new line. Two or more sources with a scope: refused, with the exact lines to write. |
@@ -115,27 +117,26 @@ What ikigai-core 0.5.19 gives:
 
 | Way | How | Verdict |
 |---|---|---|
-| **A. A narrowed capability for each source** | At start, each source is its own small kernel. The caller's kernel binds the source's prefix to a forwarding endpoint that calls `inner.issue(request, &inv.capability.attenuate(scopes ∪ {principal}))`, and forwards `entries` and `Meta`. | **Recommended now.** Works with today's core. The inner kernel's floor and the module's own check both see the narrowed capability. |
+| **A. A narrowed capability for each source** | At start, each source is its own small kernel. The caller's kernel binds the source's prefix to a forwarding endpoint that calls `inner.issue(request, &inv.capability.attenuate(scopes ∪ {principal}))`, and forwards `entries` and `Meta`. | No. It works with today's core, but `Kernel::issue` starts a new request: the contexts the request carries, its deadline and its depth count are all dropped at the forwarding endpoint. |
 | B. A door for each caller and source | A socket per pair, each admitting only that source's scopes. | No. A caller then needs a mount line per source, and the design's "one socket per caller" breaks. |
 | C. Source-qualified scopes | Rewrite `urn:cap:fs:read:.` into `urn:cap:source:notes:fs:read:.` and teach each module. | No. Every module and every peer would have to learn a spelling this host made up. |
-| D. A narrowing overlay in ikigai-core | A `Narrow(scopes, space)` the kernel applies when it finds an endpoint under it, before the declared floor. | **Recommended later.** Replaces A without a second dispatch. It belongs in ikigai-core, not here. |
+| D. A narrowing overlay in ikigai-core | A `Narrow(scopes, space)` the kernel applies when it finds an endpoint under it, before the declared floor. | **Accepted.** The request stays one request, so its contexts, deadline and depth count go on. It belongs in ikigai-core, not here. |
 
-**Why A needs care.**
+**What D has to do.**
 
-- **The principal has to be asked for.** `attenuate` drops it otherwise, and a peer then can't
-  tell which caller asked. The list is the source's scopes plus `principal_scope(caller_iri)`.
-- **The outer floor sees the whole grant.** The forwarding endpoint declares no contract of its
-  own, so the outer kernel's floor admits the call and the inner kernel refuses it. The refusal a
-  caller reads is the inner one, naming the source's missing scope.
-- **A list of what a caller may do** (the agent's tools, `urn:kernel:actions`, the OpenAPI
-  document) has to be computed source by source, with that source's capability. Computed once
-  over the whole grant, it would offer what the inner kernel refuses. That is the MCP door's
-  first test.
-- **Exclusions stay sticky.** A deny scope the caller holds is kept at every source by
-  `attenuate`. That only narrows, so it is kept.
-- **Copies.** No source keeps a copy yet. When one does, the key is the narrowed capability, so
-  two callers with the same scopes at one source can share an answer there even when their other
-  sources differ.
+- **Keep the principal.** `attenuate` drops it unless it is asked for, and a peer then can't tell
+  which caller asked. The list is the source's scopes plus `principal_scope(caller_iri)`.
+- **Narrow before the declared floor.** The kernel then refuses a missing scope itself, and the
+  refusal names the scope that source's grant lacks.
+- **Narrow sub-requests too.** What an endpoint of the source asks for runs under the narrowed
+  capability, also when the name it asks for is another source's.
+- **Answer lists source by source.** `urn:kernel:actions`, the agent's tools and the OpenAPI document
+  offer a source's actions only as far as that source's scopes allow. That is the MCP door's first
+  test.
+- **Keep exclusions.** A deny scope the caller holds is kept at every source by `attenuate`. That only
+  narrows.
+- **Key copies by the narrowed capability.** Two callers with the same scopes at one source can then
+  share an answer there, even when their other sources differ.
 
 ### 4. What reaches a peer
 
@@ -285,11 +286,13 @@ Each behavior and each refusal has a test, named here.
 2. **Read the first form** (`declare.rs`). Tests: `an_old_file_with_one_source_is_read_as_before`,
    `an_old_file_with_no_scopes_is_read`, `old_hearth_scopes_move_to_hearth`,
    `an_old_file_with_two_sources_is_refused_with_the_lines_to_write`, and the exact sentence pinned.
-3. **One narrowed capability for each source** (`host.rs`, way A). Tests in `tests/serve.rs`:
+3. **One narrowed capability for each source** (`host.rs`), with item 6's overlay around each source.
+   Waits for item 6 in a released ikigai-core. Tests in `tests/serve.rs`:
    `a_scope_for_one_source_does_not_read_another` (the reproduction, inverted: the office read is
    `Denied`), `a_path_scope_counts_from_its_own_source`,
    `a_peer_receives_only_its_own_scopes_and_the_principal` (extends today's peer test to two
-   sources), `hearth_scopes_never_reach_a_peer`, `an_exclusion_holds_at_every_source`; in
+   sources), `hearth_scopes_never_reach_a_peer`, `an_exclusion_holds_at_every_source`,
+   `a_narrowed_request_keeps_its_deadline_and_its_contexts`; in
    `tests/hostile.rs`, `a_caller_cannot_reach_one_source_with_another_sources_scope` over every
    verb.
 4. **Say it** (`main.rs`, `resource.rs`). Tests: `check_says_each_callers_grant_source_by_source`,
@@ -297,18 +300,20 @@ Each behavior and each refusal has a test, named here.
    `urn_hearth_grant_answers_one_source_and_only_about_itself`.
 5. **The README, ACCESSIBILITY.md and `hearth.md`** say the new form, and the warning about scopes
    going to every peer comes out.
-6. **In ikigai-core** (way D, later): a narrowing overlay, so that way A's second dispatch can go.
-   A draft for its item: "A space wrapper that runs every endpoint found under it with the
+6. **In ikigai-core, and first:** the narrowing overlay. Its item: "A space wrapper that runs every endpoint found under it with the
    capability attenuated to a fixed list of scopes, applied before the declared floor, so that a
    host can give each mounted source only its own scopes and `urn:kernel:actions` agrees."
 7. **The MCP door's first test** (with that door): `an_agent_is_offered_only_the_tools_its_grant_for_that_source_allows`.
 
-## Questions left for the owner
+## Answered by the owner
 
-1. Should `grant.{source} = []` be a refusal instead of a caller that sees and is refused? This
-   note allows it, because it lets an owner show an agent what it would need.
-2. Should `check` refuse a `file` source's unusable scope, as this note says, or only warn? A
-   refusal stops the host; a warning lets a file the owner is still editing start.
+Accepted on 2026-12-31, as this note recommends:
+
+1. `grant.{source} = []` is allowed: the caller sees what is there and is refused each thing.
+2. `check` refuses a scope a `file` source cannot use, and the host does not start with it.
+
+People already run the first version, so section 6 stands: their files are read or refused as it
+says, never rewritten.
 
 ## Appendix: the reproduction
 
