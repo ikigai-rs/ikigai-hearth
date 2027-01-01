@@ -8,4 +8,4 @@ concurrency:
 jobs:
   ci:
     uses: ikigai-rs/.github/.github/workflows/rust.yml@main
-    with: { no-default-features: true, macos: true }   # the doors a build can leave out, and the two systems it runs on
+    with: { no-default-features: true, macos: true, wasm-lib: true }   # the doors a build can leave out, the two systems it runs on, and the rules on wasm32
