@@ -208,43 +208,98 @@ fn a_source_added_for_another_caller_is_never_seen() {
 }
 
 #[test]
-fn a_caller_whose_grant_changed_is_answered_nothing_until_a_restart() {
+fn a_caller_whose_grant_grew_keeps_its_old_grant_until_a_restart() {
     let home = Home::new();
     skills(&home);
+    home.files("photos", "urn:photos", "photos");
+    home.write("photos/b.txt", "b");
     home.grant("agent", &["urn:cap:fs:read:jaws"], &["skills"]);
-    home.grant("keeper", &[READ_ALL], &["skills"]);
     let running = home.serve();
     let agent = Client::at(&home.door("agent"));
     assert_eq!(agent.read("urn:skills:jaws/reader.md").unwrap(), "jaws");
     assert!(matches!(agent.read(READER), Err(Error::Denied(_))));
 
-    // Widened on disk: its door holds the grant it was opened with, so it gets nothing, neither
-    // what the old grant allowed nor what the new one does.
-    home.grant("agent", &[READ_ALL], &["skills"]);
-    let _ = until(|| agent.read("urn:skills:jaws/reader.md"), not_found);
-    assert!(not_found(&agent.read(READER)));
-    assert!(agent.listing().is_empty(), "{:?}", agent.listing());
+    // Grown, and given a source: the new source is answered, under the grant the door was opened
+    // with, so the new scope does not count yet.
+    home.grant(
+        "agent",
+        &["urn:cap:fs:read:jaws", "urn:cap:fs:read:b.txt"],
+        &["skills", "photos"],
+    );
     let said = until(|| running.later(), |said| !said.is_empty());
     assert_eq!(
         said,
-        "hearth/caller/agent.toml: its grant changed; it is answered nothing until ikigai-hearth \
-         is restarted.\n"
+        "hearth/caller/agent.toml: its grant grew; the new scopes count after ikigai-hearth is \
+         restarted.\n"
     );
-    // A caller that did not change is answered as before.
-    let keeper = Client::at(&home.door("keeper"));
-    assert_eq!(keeper.read(READER).unwrap(), "any reader");
-
-    // Narrowed the same way.
-    home.grant("keeper", &["urn:cap:fs:read:jaws"], &["skills"]);
-    let _ = until(|| keeper.read("urn:skills:jaws/reader.md"), not_found);
+    let _ = until(
+        || agent.read("urn:photos:b.txt"),
+        |a| a.is_err() && !not_found(a),
+    );
+    assert!(matches!(
+        agent.read("urn:photos:b.txt"),
+        Err(Error::Denied(_))
+    ));
+    assert_eq!(agent.read("urn:skills:jaws/reader.md").unwrap(), "jaws");
+    assert!(matches!(agent.read(READER), Err(Error::Denied(_))));
 
     // A restart opens the door with the new grant.
     drop(running);
     let _running = home.serve();
     let agent = Client::at(&home.door("agent"));
-    assert_eq!(agent.read(READER).unwrap(), "any reader");
+    assert_eq!(agent.read("urn:photos:b.txt").unwrap(), "b");
+}
+
+#[test]
+fn a_caller_that_lost_a_scope_or_gained_an_exclusion_is_answered_nothing_until_a_restart() {
+    let home = Home::new();
+    skills(&home);
+    home.grant("narrowed", &[READ_ALL], &["skills"]);
+    home.grant("excluded", &[READ_ALL], &["skills"]);
+    home.grant("keeper", &[READ_ALL], &["skills"]);
+    let running = home.serve();
+    let narrowed = Client::at(&home.door("narrowed"));
+    let excluded = Client::at(&home.door("excluded"));
+    assert_eq!(narrowed.read(READER).unwrap(), "any reader");
+
+    home.grant("narrowed", &["urn:cap:fs:read:jaws"], &["skills"]);
+    // It only grows the list, but an exclusion takes away what it names.
+    home.grant(
+        "excluded",
+        &[READ_ALL, "urn:cap:fs:read:-jaws"],
+        &["skills"],
+    );
+    let _ = until(|| narrowed.read("urn:skills:jaws/reader.md"), not_found);
+    let _ = until(|| excluded.read(READER), not_found);
+    assert!(not_found(&excluded.read("urn:skills:jaws/reader.md")));
+    assert!(narrowed.listing().is_empty(), "{:?}", narrowed.listing());
+    let cut = |name: &str| {
+        format!(
+            "hearth/caller/{name}.toml: its grant lost a scope or gained an exclusion; it is \
+             answered nothing until ikigai-hearth is restarted."
+        )
+    };
+    let (excluded_said, narrowed_said) = (cut("excluded"), cut("narrowed"));
+    let said = until(
+        || running.later(),
+        |said| said.contains(&excluded_said) && said.contains(&narrowed_said),
+    );
+    // Each time the declarations change it is said again, so it can be said more than once.
+    assert!(
+        said.lines()
+            .all(|line| line == excluded_said || line == narrowed_said),
+        "{said}"
+    );
+    // A caller that did not change is answered as before.
     let keeper = Client::at(&home.door("keeper"));
-    assert!(matches!(keeper.read(READER), Err(Error::Denied(_))));
+    assert_eq!(keeper.read(READER).unwrap(), "any reader");
+
+    // A restart opens the door with the new grant.
+    drop(running);
+    let _running = home.serve();
+    let narrowed = Client::at(&home.door("narrowed"));
+    assert!(matches!(narrowed.read(READER), Err(Error::Denied(_))));
+    assert_eq!(narrowed.read("urn:skills:jaws/reader.md").unwrap(), "jaws");
 }
 
 #[test]
