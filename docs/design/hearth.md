@@ -34,6 +34,10 @@ Four kinds of caller use it, and each one is a caller with a grant:
     serves, drawn by a shared renderer.
 11. A `hearth://` address opens or reads something at the reader's own host, or at another one they
     enrolled. It never connects to a host that was only found.
+12. It also builds for WebAssembly, for a browser and for a WASI runtime, so that any machine can
+    hold its owner's context and put answers together there.
+13. A caller can have contexts: the same name then has the answer that fits that caller. A context
+    works across machines.
 
 ## What this repository owns
 
@@ -49,6 +53,7 @@ personal data or repositories. Each has a module, and a fix one needs lands ther
 |---|---|---|---|
 | source | `urn:hearth:source:name:{name}` | **atom** | one declaration: its kind, where it is, its copy rule, the names of its secrets |
 | caller | `urn:hearth:caller:name:{name}` | **atom** | who it is, how it proves that, its grant, its tools |
+| context | `urn:hearth:context:name:{name}` | **atom** | the context's public name, and where it sends each name it changes |
 | topology | `urn:hearth:topology:name:{name}` | **atom** | which machine is mounted at which prefix |
 | approval | `urn:hearth:approval:digest:{digest}` | **atom** | the owner's yes to one exact project file |
 | project | `urn:hearth:project:name:{name}` | composition | a repository's declared sources, with their approval |
@@ -60,7 +65,7 @@ personal data or repositories. Each has a module, and a fix one needs lands ther
 | check | `urn:hearth:check:name:{name}` | small function | one check of this installation, with its fix |
 | view | `urn:hearth:view:{…}` | composition | ikigai-ui pages and forms, generated from each resource's contract |
 
-Four atoms hold state. Everything else is composed. `urn:hearth:` is sealed: no source or mounted
+Five atoms hold state. Everything else is composed. `urn:hearth:` is sealed: no source or mounted
 peer can answer for a name under it.
 
 **Context.** Each caller is a corridor whose ceiling is its grant. Each project is a corridor over
@@ -126,6 +131,82 @@ refusal means the same thing at each one.
   offered in the first version, because whoever copies one can use it.
 - **A browser page from another site is refused**: no cross-origin access unless the configuration
   names the origin.
+
+## Contexts
+
+One name can need a different answer for different callers. `urn:skills:button` should give an agent
+that tests with JAWS other criteria than one that tests with NVDA, and neither should have to
+say so in every request. The caller has a **context**, and the name stays the same.
+
+```toml
+# context/jaws.toml
+name = "urn:iki:context:screen-reader:jaws"
+
+[alias]
+"urn:skills:criteria:reader" = "urn:skills:criteria:reader:jaws"
+
+# caller/windows-tester.toml
+door = "socket"
+grant = ["urn:cap:skills:read"]
+source = ["skills"]
+context = ["jaws"]
+```
+
+These keys are an illustration until the build item settles them.
+
+- **A context is data.** It sends a name somewhere else. Most need no code.
+- **They stack.** A caller can have several, and the last one listed is asked first. A date and a
+  screen reader work together.
+- **A context never adds access.** The name it leads to still needs its own grant.
+- **Answers do not mix.** A copy made in one context is never the answer in another.
+- **The guide says which contexts a caller is in**, and so does every page that shows an answer.
+
+**Across machines** there are two ways, and the first is preferred:
+
+1. **The answer is put together here.** This host resolves the name in the caller's context and
+   asks the other machine only for plain names. The other machine is not told the context.
+2. **The answer is put together there.** The request carries the context's name, and the other
+   machine uses its own definition of it. The design is in ikigai-cli's
+   `docs/design/mount-crossing.md`, section 7.
+
+A context can say something about a person: naming a screen reader tells the other machine that
+someone uses one. So the second way is off until the source lists the contexts it may be sent
+(`send_context = ["jaws"]`), and a request that would need an unlisted one is refused. Until
+requests can carry a context at all, every request that needs the second way is refused. It is
+never answered as if there were no context.
+
+## Where it runs
+
+| Build | Runs in | Callers reach it by | It reaches |
+|---|---|---|---|
+| native | macOS, Linux | every door above | every source |
+| `wasi` | a WASI runtime, or ikigai-runtime | MCP over standard input and output, and others the runtime allows | the directories and addresses the runtime was given |
+| `browser` | a page, or its worker | the page itself | peers over WebTransport, and web addresses that allow the page |
+
+**Why.** A context belongs where its owner is. A Chromebook, a phone or a borrowed machine can open
+a page when it cannot install a program. With a host in that page, it holds its own context, asks
+other machines for plain names, and keeps its own copies.
+
+- **One set of rules.** Declarations, callers, grants, contexts, routes and copies are the same code
+  in every build. What differs is at the edge: where declarations are read from, the doors, and the
+  connection to a peer.
+- **A build says what it lacks.** A declaration that needs a missing door or source is refused by
+  naming the build, as for `quic` and `rest`.
+- **A page serves only itself.** Nothing outside can call it, so it is a caller of other hosts and
+  never a router for them.
+- **A page signs in with a passkey.** It cannot present the certificate that one machine enrolls with
+  another. The machine it reaches grants it what that person's passkey allows.
+- **Copies in a page** are in memory unless a source asks for storage. Then they are sealed, as on
+  disk, with a key the page cannot export.
+- **WASI adds a second limit.** A directory the runtime did not open cannot be read, whatever a grant
+  here says.
+
+**What has to change first, in the modules:**
+
+- A mount waits for its peer by blocking a thread. A page cannot block, so ikigai-resolve needs a
+  mount that waits without one.
+- The WebTransport client is in the CMS reading room. It belongs beside the other transports in
+  ikigai-cli, with the door that answers it.
 
 ## Finding, trusting, mounting
 
@@ -311,6 +392,11 @@ A write needs the owner's own proof (a passkey), not only a connection from this
 5. One database source and one API source, declared by a project.
 6. The front: lenses over the host and its sources, then the control panel's forms.
 7. Rendezvous, then content by hash.
+8. The WebAssembly builds: first the shared rules compile for both targets and CI keeps it so, then
+   `wasi`, then `browser`.
+
+Contexts on one machine can start once the first host works. Across machines, the first way needs
+nothing more, and the second waits for the wire.
 
 Public pod documents can start once the first host works. The other two pod steps wait for what
 they name.
