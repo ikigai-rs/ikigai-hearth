@@ -20,7 +20,7 @@ Adapted from the [ACCESSIBILITY.md template](https://github.com/mgifford/ACCESSI
 | Private channel | [private vulnerability reporting](https://github.com/ikigai-rs/ikigai-hearth/security/advisories/new), for anything security-sensitive |
 | Target | WCAG 2.2 Level AA, for any page or terminal that presents this output |
 | Status | Evaluation in progress. No conformance claim. |
-| Last reviewed | 2026-12-31 |
+| Last reviewed | 2027-01-01 |
 | Next review | when the host first serves a page |
 
 ## Commitment
@@ -50,7 +50,9 @@ What the host emits today, all of it plain text without color:
 Not emitted yet, and listed here when they are:
 
 - the control panel's pages and forms, composed with
-  [ikigai-ui](https://github.com/ikigai-rs/ikigai-ui);
+  [ikigai-ui](https://github.com/ikigai-rs/ikigai-ui). Their draft sentences, keyboard paths
+  and tests are in [docs/design/control-panel.md](docs/design/control-panel.md); none is pinned
+  until a page is built;
 - the guide written for an agent, which a person may read too.
 
 ### Not currently in scope
@@ -123,6 +125,8 @@ changes.
 
 ### Change history
 
+- 2027-01-01: the control panel's design, with its draft sentences and how each keyboard path
+  will be tested. No output changed.
 - 2026-12-31: the first terminal text, the host's own names and the refusals are in scope, with
   their tests.
 - 2026-12-31: first version, for the scaffold.

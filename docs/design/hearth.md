@@ -302,6 +302,9 @@ or timeline.
 - **No renderer lives here.** A lens this host needs is data in this repository. A new way to draw
   belongs in ikigai-ui.
 
+[control-panel.md](control-panel.md) works this out: the lenses, the pages, the tasks step by
+step, and what ikigai-ui lacks.
+
 ## Control panel
 
 Pages for sources, callers, machines and checks. Each shows the current state in words, and each

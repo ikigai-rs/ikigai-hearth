@@ -5,6 +5,9 @@ that carries it.
 
 ## Unreleased
 
+- The design of the front and the control panel, `docs/design/control-panel.md`: the lenses
+  over the host, the five pages, each task step by step, and what ikigai-ui still lacks. Nothing
+  is built from it yet.
 - The first working host. `ikigai-hearth serve` answers each declared caller at a socket of its own,
   and `ikigai-hearth check` reports everything wrong with the declarations without changing
   anything.
