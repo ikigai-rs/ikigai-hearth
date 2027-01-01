@@ -20,3 +20,5 @@ that carries it.
   `urn:hearth:route:prefix:{prefix}` and `urn:hearth:status:source:{name}`, as plain text and
   Turtle.
 - The repository: a workspace, CI, the design, the agent rules and the accessibility statement.
+- Design: contexts, so that one name can have the answer that fits its caller, on this machine and
+  across machines; and builds for WebAssembly, in a browser and in a WASI runtime.
