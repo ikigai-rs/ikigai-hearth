@@ -42,6 +42,12 @@ What the host emits today, all of it plain text without color:
   `tests/serve.rs`);
 - what it says about itself at `urn:hearth:…`, one fact to a line with its word first
   (`tests/serve.rs`, and `tests/context.rs` for a context and the contexts a caller is in);
+- the two sentences that refuse a `file` or `peer` source, or a `socket` door, in a WebAssembly
+  build that lacks it, naming the build (`src/rules/declare.rs`, test
+  `a_source_or_door_the_build_lacks_is_refused_by_naming_the_build`). A native build never says
+  them;
+- the one line a WebAssembly build of the program prints, that it has no doors yet. No test pins
+  it: the suite runs natively, and no WebAssembly runtime runs in CI;
 - the sentences that refuse a context's declaration, and the one that reports sends going round in
   a circle (`tests/declare.rs`);
 - the three sentences a caller reads when a context sends its name to one with no answer it may

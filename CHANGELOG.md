@@ -5,6 +5,13 @@ that carries it.
 
 ## Unreleased
 
+- The rules compile for WebAssembly. Declarations, callers, grants, contexts, routes and what the
+  host says about them are in `src/rules`, which opens no file or socket and starts no thread, and
+  builds for `wasm32-unknown-unknown` and `wasm32-wasip2`. Where declarations are read from, the
+  socket doors and the connection to a peer are in `src/edge`, built only on Unix. A build that
+  lacks a `file` or `peer` source, or the `socket` door, refuses a declaration that needs it, naming
+  the build: "`kind` is \"peer\", which the browser build lacks; declare it on a native host, and
+  mount that host here." A native build says and does what it did before.
 - Contexts, on one machine. A context is a file, `hearth/context/{name}.toml`, with its public
   `name`, a `[send]` table of the names it changes and where it sends each, and `there`, the
   prefixes only the machine that holds them could put together in it. A caller lists its contexts

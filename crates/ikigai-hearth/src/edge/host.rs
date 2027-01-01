@@ -12,11 +12,14 @@ use std::sync::{mpsc, Arc};
 use ikigai_core::{Capability, EndpointSpace, Fallback, Iri, Kernel, Level, Space};
 use ikigai_ipc::{Admission, Limits};
 
-use crate::context::Contexts;
-use crate::declare::{check_private, Caller, Context, Declared, Homes, Kind, Source};
-use crate::peer::{Peer, PeerSpace};
-use crate::text::plain;
-use crate::{caller_iri, file, resource, source_iri, OWN_PREFIX};
+use super::file;
+use super::peer::{Peer, PeerSpace};
+use super::read::{check_private, Homes};
+use crate::declare::{Caller, Context, Declared, Kind, Source};
+use crate::rules::context::Contexts;
+use crate::rules::resource::{self, Probe};
+use crate::rules::text::plain;
+use crate::{caller_iri, source_iri, OWN_PREFIX};
 
 /// Every caller's kernel, over the same sources.
 pub struct Host {
@@ -120,7 +123,12 @@ fn kernel(
             .get(name)
             .ok_or_else(|| format!("nobody declared the source {name}"))?;
         let peer = peers.get(name.as_str());
-        own = resource::bind_source(own, name, source, peer);
+        let probe: Option<Arc<dyn Probe>> = match (&source.kind, peer) {
+            (Kind::File { directory }, _) => Some(Arc::new(file::Probed(directory.clone()))),
+            (Kind::Peer { .. }, Some(peer)) => Some(Arc::clone(peer) as Arc<dyn Probe>),
+            (Kind::Peer { .. }, None) => None,
+        };
+        own = resource::bind_source(own, name, source, probe);
         let answers: Arc<dyn Space> = match (&source.kind, peer) {
             (Kind::File { directory }, _) => {
                 Arc::new(file::space(&source.prefix, directory.clone()))
